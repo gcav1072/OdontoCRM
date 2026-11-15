@@ -25,8 +25,76 @@ export const createBoss = (options: CreateBossOptions): PgBoss =>
     application_name: options.applicationName ?? 'odontocrm-events',
   });
 
-/** Arranca pg-boss (crea/actualiza su esquema si hace falta). */
-export const startBoss = async (boss: PgBoss): Promise<PgBoss> => boss.start();
+/** Lo mínimo que necesita `startBoss` para arrancar (y poder probarse con un doble). */
+export interface StartableBoss {
+  start(): Promise<unknown>;
+}
+
+export interface StartBossOptions {
+  /** Intentos máximos ante una carrera al montar el esquema (por defecto 6). */
+  maxAttempts?: number;
+  /** Retroceso inicial en ms antes del primer reintento; se duplica cada vez (por defecto 50). */
+  baseDelayMs?: number;
+}
+
+/**
+ * Códigos SQLSTATE de PostgreSQL que delatan una carrera al montar o migrar el esquema de `pg-boss`.
+ *
+ * `pg-boss` solo absorbe el choque si el mensaje viene en inglés (`already exists`,
+ * `division by zero`), así que con `lc_messages` en español (p. ej. `ya existe un tipo «job_state»`)
+ * relanza el error y tumba al proceso perdedor cuando varios servicios arrancan a la vez contra un
+ * `odonto_events` recién creado.
+ */
+const BOSS_START_RACE_CODES = new Set([
+  '42710', // duplicate_object (`CREATE TYPE job_state`, funciones…)
+  '42P07', // duplicate_table (tablas/índices ya creados por el otro proceso)
+  '40001', // serialization_failure
+  '40P01', // deadlock_detected
+  '23505', // unique_violation en catálogo o tabla de versión
+  '22012', // division_by_zero (`assertMigration` cuando otro proceso ya migró)
+]);
+
+const pgErrorCode = (error: unknown): string | undefined => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth += 1) {
+    if ('code' in current && typeof current.code === 'string') {
+      return current.code;
+    }
+    current = 'cause' in current ? current.cause : undefined;
+  }
+  return undefined;
+};
+
+/**
+ * Arranca `pg-boss` (crea/actualiza su esquema si hace falta).
+ *
+ * Reintenta con retroceso corto ante carreras entre procesos sobre el esquema
+ * (`42710`/`42P07`/`40001`/`40P01`), para que el perdedor encuentre el esquema ya
+ * montado en lugar de caer al arrancar la pila tras `db:bootstrap`.
+ */
+export const startBoss = async <T extends StartableBoss>(
+  boss: T,
+  options: StartBossOptions = {},
+): Promise<T> => {
+  const maxAttempts = Math.max(1, options.maxAttempts ?? 6);
+  const baseDelayMs = Math.max(0, options.baseDelayMs ?? 50);
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await boss.start();
+      return boss;
+    } catch (error) {
+      const code = pgErrorCode(error);
+      if (attempt >= maxAttempts || code === undefined || !BOSS_START_RACE_CODES.has(code)) {
+        throw error;
+      }
+      const waitMs = baseDelayMs * 2 ** (attempt - 1);
+      if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+    }
+  }
+};
 
 export const stopBoss = async (boss: PgBoss): Promise<void> => {
   await boss.stop({ graceful: true, timeout: 5_000 });

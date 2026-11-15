@@ -18,6 +18,7 @@ afterEach(async () => {
 });
 
 describe('endpoints de salud', () => {
+  // Primer arranque de Fastify en frío: bajo carga paralela de la suite necesita margen.
   it('/health responde 200 aunque una dependencia falle (el proceso está vivo)', async () => {
     const app = build([{ name: 'database', run: () => Promise.reject(new Error('sin conexión')) }]);
     servers.push(app);
@@ -25,7 +26,7 @@ describe('endpoints de salud', () => {
     const response = await app.inject({ method: 'GET', url: '/health' });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ service: 'prueba', status: 'ok' });
-  });
+  }, 30_000);
 
   it('/ready responde 200 y lista las verificaciones cuando todo está bien', async () => {
     const app = build([{ name: 'database', run: () => undefined }]);

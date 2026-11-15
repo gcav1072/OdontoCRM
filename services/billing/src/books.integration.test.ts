@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ROLE_PERMISSIONS } from '@odontocrm/contracts';
+import { rangoDelMes, rateDateInCaracas, ROLE_PERMISSIONS } from '@odontocrm/contracts';
 import { createDiskBlobStore } from '@odontocrm/storage';
 import { eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadBillingConfig } from './config.js';
 import { createBillingDatabase } from './db/client.js';
 import { invoices, invoiceSeries } from './db/schema.js';
+import { fechaDelLibro } from './documents/book-pdf.js';
 import { createBillingServer } from './server.js';
 
 /**
@@ -51,6 +52,9 @@ describeWithDatabase('el libro de ventas', () => {
   /** Del mes en curso y de 2020: el rango tiene que separarlos. */
   const deEsteMes = 810_001;
   const de2020 = 810_002;
+  /** Mismo instante para insertar la factura del mes y calcular su rango en Caracas. */
+  const ahora = new Date();
+  const mesEnCurso = rangoDelMes(rateDateInCaracas(ahora));
 
   const factura = async (numero: number, emittedAt: Date): Promise<void> => {
     const [fila] = await handle.db
@@ -107,7 +111,7 @@ describeWithDatabase('el libro de ventas', () => {
       .insert(invoiceSeries)
       .values({ series: SERIE, numberingMode: 'formas_libres' })
       .onConflictDoNothing();
-    await factura(deEsteMes, new Date());
+    await factura(deEsteMes, ahora);
     await factura(de2020, new Date('2020-06-15T15:00:00.000Z'));
   });
 
@@ -194,20 +198,21 @@ describeWithDatabase('el libro de ventas', () => {
   });
 
   it('el PDF del libro sale con membrete y el mismo rango que el CSV', async () => {
+    const { from, to } = mesEnCurso;
     const respuesta = await app.inject({
       method: 'GET',
-      url: '/api/v1/billing/books/sales.pdf?from=2026-10-01&to=2026-10-31',
+      url: `/api/v1/billing/books/sales.pdf?from=${from}&to=${to}`,
       headers: identidad(),
     });
 
     expect(respuesta.statusCode).toBe(200);
     expect(String(respuesta.headers['content-type'])).toContain('application/pdf');
     expect(String(respuesta.headers['content-disposition'])).toBe(
-      'attachment; filename="libro-de-ventas-2026-10-01_2026-10-31.pdf"',
+      `attachment; filename="libro-de-ventas-${from}_${to}.pdf"`,
     );
     // Chromium no está en la suite: lo que se comprueba es el HTML que se le entregó.
     expect(htmlDelPdf).toContain('brand-lh-name');
-    expect(htmlDelPdf).toContain('Del 01/10/2026 al 31/10/2026');
+    expect(htmlDelPdf).toContain(`Del ${fechaDelLibro(from)} al ${fechaDelLibro(to)}`);
     expect(htmlDelPdf).toContain(`R-${String(deEsteMes)}`);
   });
 
