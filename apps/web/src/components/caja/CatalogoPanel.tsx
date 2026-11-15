@@ -28,6 +28,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { useListPage, usePaginatedItems } from '../../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../../lib/api';
 import {
   catalogItemChanges,
@@ -38,6 +39,8 @@ import {
 } from '../../lib/caja';
 import { billingApi } from '../../lib/endpoints';
 import { t } from '../../lib/i18n';
+import { DEFAULT_CARD_PAGE_SIZE } from '../../lib/pagination';
+import { PaginationBar } from '../PaginationBar';
 
 export interface CatalogoPanelProps {
   /** `billing:write`: solo quien cobra puede tocar el arancel. */
@@ -71,6 +74,10 @@ export const CatalogoPanel = ({ puedeEscribir, onDone, onError }: CatalogoPanelP
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [porEliminar, setPorEliminar] = useState<BillingCatalogItem | null>(null);
   const [guardandoId, setGuardandoId] = useState<string | null>(null);
+
+  // Cada sección (servicios y bienes) pagina por separado: son dos listas.
+  const paginacionServicios = useListPage('caja-catalogo-servicios', DEFAULT_CARD_PAGE_SIZE);
+  const paginacionBienes = useListPage('caja-catalogo-bienes', DEFAULT_CARD_PAGE_SIZE);
 
   useEffect(() => {
     setFilas((catalogo.data?.items ?? []).map(toEditableCatalogItem));
@@ -136,6 +143,8 @@ export const CatalogoPanel = ({ puedeEscribir, onDone, onError }: CatalogoPanelP
   const bienes = visibles
     .filter((fila) => fila.kind === 'bien')
     .sort((left, right) => left.name.localeCompare(right.name, 'es'));
+  const serviciosPagina = usePaginatedItems(servicios, paginacionServicios);
+  const bienesPagina = usePaginatedItems(bienes, paginacionBienes);
 
   const fila = (item: EditableCatalogItem) => {
     const original = originales.get(item.id);
@@ -288,7 +297,15 @@ export const CatalogoPanel = ({ puedeEscribir, onDone, onError }: CatalogoPanelP
             <h3 className="text-xs font-semibold tracking-wide text-ink-subtle uppercase">
               {t('caja.catalogo.servicios')}
             </h3>
-            <ul className="space-y-2">{servicios.map(fila)}</ul>
+            <ul className="space-y-2">{serviciosPagina.items.map(fila)}</ul>
+            <PaginationBar
+              page={serviciosPagina.page}
+              totalPages={serviciosPagina.totalPages}
+              total={serviciosPagina.total}
+              pageSize={paginacionServicios.pageSize}
+              onPageChange={paginacionServicios.setPage}
+              onPageSizeChange={paginacionServicios.setPageSize}
+            />
           </section>
         )}
 
@@ -297,7 +314,15 @@ export const CatalogoPanel = ({ puedeEscribir, onDone, onError }: CatalogoPanelP
             <h3 className="text-xs font-semibold tracking-wide text-ink-subtle uppercase">
               {t('caja.catalogo.bienes')}
             </h3>
-            <ul className="space-y-2">{bienes.map(fila)}</ul>
+            <ul className="space-y-2">{bienesPagina.items.map(fila)}</ul>
+            <PaginationBar
+              page={bienesPagina.page}
+              totalPages={bienesPagina.totalPages}
+              total={bienesPagina.total}
+              pageSize={paginacionBienes.pageSize}
+              onPageChange={paginacionBienes.setPage}
+              onPageSizeChange={paginacionBienes.setPageSize}
+            />
           </section>
         )}
 

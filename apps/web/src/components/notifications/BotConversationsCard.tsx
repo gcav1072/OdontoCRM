@@ -16,10 +16,14 @@ import {
   TableRow,
 } from '@odontocrm/ui';
 import { MessageSquareDashed, UserRound } from 'lucide-react';
+import { useMemo } from 'react';
 
+import { useListPage, usePaginatedItems } from '../../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../../lib/api';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { botStateLabel, t } from '../../lib/i18n';
+import { DEFAULT_CARD_PAGE_SIZE } from '../../lib/pagination';
+import { PaginationBar } from '../PaginationBar';
 
 export interface BotConversationsCardProps {
   conversations: readonly BotConversation[] | undefined;
@@ -39,6 +43,9 @@ export const BotConversationsCard = ({
   error,
 }: BotConversationsCardProps) => {
   const total = conversations?.length ?? 0;
+  const listaConversaciones = useMemo(() => conversations ?? [], [conversations]);
+  const lista = useListPage('bot-conversaciones', DEFAULT_CARD_PAGE_SIZE);
+  const pagina = usePaginatedItems(listaConversaciones, lista);
 
   return (
     <Card className="flex h-full flex-col">
@@ -64,48 +71,60 @@ export const BotConversationsCard = ({
             description={t('notificaciones.conversaciones.vacio')}
           />
         ) : (
-          <Table
-            caption={t('notificaciones.conversaciones.total', { total })}
-            containerClassName="border-border"
-          >
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>{t('notificaciones.conversaciones.columna.chat')}</TableHead>
-                <TableHead>{t('notificaciones.conversaciones.columna.paso')}</TableHead>
-                <TableHead>{t('notificaciones.conversaciones.columna.actualizada')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {conversations?.map((conversacion) => (
-                <TableRow key={`${conversacion.canal}:${conversacion.direccionMasked}`}>
-                  <TableCell>
-                    <Badge variant="neutral">{t(`comun.canal.${conversacion.canal}`)}</Badge>
-                    <span className="block pt-1 font-mono text-xs text-ink-muted">
-                      {conversacion.direccionMasked}
-                    </span>
-                    {conversacion.usuario !== null && (
-                      <span className="block text-xs text-ink-subtle">@{conversacion.usuario}</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="info">{botStateLabel(conversacion.state)}</Badge>
-                    <span className="flex items-center gap-1.5 pt-1 text-xs text-ink-subtle">
-                      <UserRound className="size-3.5" aria-hidden="true" />
-                      {conversacion.patientId === null
-                        ? t('notificaciones.conversaciones.sinPaciente')
-                        : t('notificaciones.conversaciones.paciente')}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-sm text-ink-muted">
-                    <span className="block">{formatDateTime(conversacion.updatedAt)}</span>
-                    <span className="block text-xs text-ink-subtle">
-                      {formatRelative(conversacion.updatedAt)}
-                    </span>
-                  </TableCell>
+          <>
+            <Table
+              caption={t('notificaciones.conversaciones.total', { total })}
+              containerClassName="border-border"
+            >
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>{t('notificaciones.conversaciones.columna.chat')}</TableHead>
+                  <TableHead>{t('notificaciones.conversaciones.columna.paso')}</TableHead>
+                  <TableHead>{t('notificaciones.conversaciones.columna.actualizada')}</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {pagina.items.map((conversacion) => (
+                  <TableRow key={`${conversacion.canal}:${conversacion.direccionMasked}`}>
+                    <TableCell>
+                      <Badge variant="neutral">{t(`comun.canal.${conversacion.canal}`)}</Badge>
+                      <span className="block pt-1 font-mono text-xs text-ink-muted">
+                        {conversacion.direccionMasked}
+                      </span>
+                      {conversacion.usuario !== null && (
+                        <span className="block text-xs text-ink-subtle">
+                          @{conversacion.usuario}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="info">{botStateLabel(conversacion.state)}</Badge>
+                      <span className="flex items-center gap-1.5 pt-1 text-xs text-ink-subtle">
+                        <UserRound className="size-3.5" aria-hidden="true" />
+                        {conversacion.patientId === null
+                          ? t('notificaciones.conversaciones.sinPaciente')
+                          : t('notificaciones.conversaciones.paciente')}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-sm text-ink-muted">
+                      <span className="block">{formatDateTime(conversacion.updatedAt)}</span>
+                      <span className="block text-xs text-ink-subtle">
+                        {formatRelative(conversacion.updatedAt)}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <PaginationBar
+              page={pagina.page}
+              totalPages={pagina.totalPages}
+              total={pagina.total}
+              pageSize={lista.pageSize}
+              onPageChange={lista.setPage}
+              onPageSizeChange={lista.setPageSize}
+            />
+          </>
         )}
       </CardContent>
     </Card>

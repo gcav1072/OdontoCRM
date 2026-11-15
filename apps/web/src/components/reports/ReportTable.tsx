@@ -11,9 +11,12 @@ import {
 } from '@odontocrm/ui';
 import { Table2 } from 'lucide-react';
 
+import { useListPage, usePaginatedItems } from '../../hooks/usePaginatedItems';
 import { formatNumber } from '../../lib/format';
 import { t } from '../../lib/i18n';
+import { DEFAULT_LIST_PAGE_SIZE } from '../../lib/pagination';
 import { formattedCell } from '../../lib/reports';
+import { PaginationBar } from '../PaginationBar';
 
 export interface ReportTableProps {
   /** Encabezado de la sección (ya traducido). */
@@ -40,6 +43,8 @@ export const ReportTable = ({ title, table, caption, className }: ReportTablePro
   const filas = table.rows.length;
   const total = table.total;
   const recortada = total !== null && total > filas;
+  const lista = useListPage('reportes-tabla', DEFAULT_LIST_PAGE_SIZE);
+  const pagina = usePaginatedItems(table.rows, lista);
 
   if (filas === 0) {
     return (
@@ -72,7 +77,7 @@ export const ReportTable = ({ title, table, caption, className }: ReportTablePro
           </TableRow>
         </TableHeader>
         <TableBody>
-          {table.rows.map((fila, indice) => (
+          {pagina.items.map((fila, indice) => (
             <TableRow key={indice}>
               {table.columns.map((columna) => (
                 <TableCell
@@ -86,6 +91,15 @@ export const ReportTable = ({ title, table, caption, className }: ReportTablePro
           ))}
         </TableBody>
       </Table>
+
+      <PaginationBar
+        page={pagina.page}
+        totalPages={pagina.totalPages}
+        total={pagina.total}
+        pageSize={lista.pageSize}
+        onPageChange={lista.setPage}
+        onPageSizeChange={lista.setPageSize}
+      />
 
       {recortada && total !== null && (
         <p className="text-xs text-ink-subtle">

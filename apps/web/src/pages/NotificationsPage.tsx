@@ -1,7 +1,7 @@
 import type { NotificationRecord } from '@odontocrm/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { NoticeBanner } from '../components/NoticeBanner';
 import { BotConversationsCard } from '../components/notifications/BotConversationsCard';
@@ -58,27 +58,12 @@ export const NotificationsPage = () => {
 
   const [filtros, setFiltros] = useState<NotificationFiltersState>(FILTROS_INICIALES);
   const [busqueda, setBusqueda] = useState('');
-  const [pagina, setPagina] = useState(1);
   const [reintentando, setReintentando] = useState<NotificationRecord | null>(null);
   const [contactando, setContactando] = useState<NotificationRecord | null>(null);
   const [detalle, setDetalle] = useState<NotificationRecord | null>(null);
   const [momentoEstado, setMomentoEstado] = useState<number | null>(null);
 
   const busquedaDiferida = useDebouncedValue(busqueda, 350);
-  const busquedaPrevia = useRef(busquedaDiferida);
-
-  // Cambiar cualquier filtro devuelve a la primera página.
-  useEffect(() => {
-    setPagina(1);
-  }, [filtros]);
-
-  // La búsqueda se difiere, así que su propia pausa decide cuándo volver a la 1.
-  useEffect(() => {
-    if (busquedaPrevia.current !== busquedaDiferida) {
-      busquedaPrevia.current = busquedaDiferida;
-      setPagina(1);
-    }
-  }, [busquedaDiferida]);
 
   const estadoQuery = useQuery({
     queryKey: notificationKeys.status,
@@ -139,8 +124,6 @@ export const NotificationsPage = () => {
         search={busqueda}
         searchApplied={busquedaDiferida}
         onSearchChange={setBusqueda}
-        page={pagina}
-        onPageChange={setPagina}
         canNotify={puedeNotificar}
         onRetry={setReintentando}
         onContact={setContactando}

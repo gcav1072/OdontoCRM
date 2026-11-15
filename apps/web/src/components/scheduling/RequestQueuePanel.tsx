@@ -28,13 +28,14 @@ import { ClipboardList, Plus, Search } from 'lucide-react';
 import { useEffect, useState, type DragEvent } from 'react';
 
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { useClampPage, useListPage } from '../../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../../lib/api';
 import { requestsApi } from '../../lib/endpoints';
 import { APPOINTMENT_STATUS_LABELS, CHANNEL_LABELS, t } from '../../lib/i18n';
+import { DEFAULT_LIST_PAGE_SIZE } from '../../lib/pagination';
 import { formatDateOnly, schedulingKeys } from '../../lib/scheduling';
+import { PaginationBar } from '../PaginationBar';
 import { AppointmentStatusBadge } from './AppointmentStatusBadge';
-
-const TAMANO_PAGINA = 25;
 
 export interface RequestQueuePanelProps {
   /** Solicitud elegida para asignar con el teclado. */
@@ -72,14 +73,16 @@ export const RequestQueuePanel = ({
   const [soloEspera, setSoloEspera] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [orden, setOrden] = useState<'ticket' | 'antiguedad'>('ticket');
-  const [pagina, setPagina] = useState(1);
+
+  const paginacion = useListPage('cola-solicitudes', DEFAULT_LIST_PAGE_SIZE);
+  const { page: pagina, pageSize, setPage, resetPage } = paginacion;
 
   const busquedaDiferida = useDebouncedValue(busqueda, 350);
 
   // Cualquier cambio de filtro vuelve a la primera página.
   useEffect(() => {
-    setPagina(1);
-  }, [estado, canal, soloEspera, busquedaDiferida, orden]);
+    resetPage();
+  }, [estado, canal, soloEspera, busquedaDiferida, orden, resetPage]);
 
   const filtros = {
     status: estado === '' ? undefined : estado,
@@ -88,7 +91,7 @@ export const RequestQueuePanel = ({
     search: busquedaDiferida.trim() === '' ? undefined : busquedaDiferida.trim(),
     order: orden,
     page: pagina,
-    pageSize: TAMANO_PAGINA,
+    pageSize,
   };
 
   const colaQuery = useQuery({
@@ -98,6 +101,7 @@ export const RequestQueuePanel = ({
   });
 
   const datos = colaQuery.data;
+  useClampPage(paginacion, datos?.totalPages);
   const total = datos?.total ?? 0;
   const totalPaginas = datos?.totalPages ?? 1;
 
@@ -308,31 +312,15 @@ export const RequestQueuePanel = ({
           </ul>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <p className="text-xs text-ink-subtle">
-            {t('programacion.cola.total', { total })}
-            {' · '}
-            {t('programacion.cola.pagina', { pagina, paginas: totalPaginas })}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={pagina <= 1 || colaQuery.isFetching}
-              onClick={() => setPagina((valor) => Math.max(1, valor - 1))}
-            >
-              {t('programacion.cola.anterior')}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={pagina >= totalPaginas || colaQuery.isFetching}
-              onClick={() => setPagina((valor) => valor + 1)}
-            >
-              {t('programacion.cola.siguiente')}
-            </Button>
-          </div>
-        </div>
+        <PaginationBar
+          page={pagina}
+          totalPages={totalPaginas}
+          total={total}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={paginacion.setPageSize}
+          busy={colaQuery.isFetching}
+        />
       </CardContent>
     </Card>
   );

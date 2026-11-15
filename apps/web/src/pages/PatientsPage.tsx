@@ -1,5 +1,4 @@
 import {
-  DEFAULT_PAGE_SIZE,
   DOC_TYPES,
   PATIENT_STATUSES,
   SEXES,
@@ -34,14 +33,15 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useClampPage, useListPage } from '../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../lib/api';
 import { patientsApi } from '../lib/endpoints';
 import { formatNumber } from '../lib/format';
 import { DOC_TYPE_LABELS, PATIENT_STATUS_LABELS, SEX_LABELS, t } from '../lib/i18n';
+import { DEFAULT_LIST_PAGE_SIZE } from '../lib/pagination';
 import { useAuth } from '../providers/AuthProvider';
 import { LinkButton } from '../components/LinkButton';
-
-const TAMANOS_PAGINA = [10, DEFAULT_PAGE_SIZE, 50] as const;
+import { PaginationBar } from '../components/PaginationBar';
 
 const varianteDeEstado = (status: PatientStatus) => {
   if (status === 'activo') return 'success' as const;
@@ -70,8 +70,8 @@ export const PatientsPage = () => {
   const [sexo, setSexo] = useState<'' | Sex>('');
   const [edadMin, setEdadMin] = useState('');
   const [edadMax, setEdadMax] = useState('');
-  const [pagina, setPagina] = useState(1);
-  const [porPagina, setPorPagina] = useState<number>(DEFAULT_PAGE_SIZE);
+  const paginacion = useListPage('pacientes', DEFAULT_LIST_PAGE_SIZE);
+  const { page: pagina, pageSize: porPagina, setPage, resetPage } = paginacion;
 
   const busquedaDiferida = useDebouncedValue(busqueda, 350);
   const min = aNumero(edadMin);
@@ -84,8 +84,8 @@ export const PatientsPage = () => {
 
   // Cualquier cambio de filtro vuelve a la primera página.
   useEffect(() => {
-    setPagina(1);
-  }, [busquedaDiferida, estado, tipoDocumento, sexo, edadDesde, edadHasta, porPagina]);
+    resetPage();
+  }, [busquedaDiferida, estado, tipoDocumento, sexo, edadDesde, edadHasta, porPagina, resetPage]);
 
   const pacientesQuery = useQuery({
     queryKey: [
@@ -117,6 +117,7 @@ export const PatientsPage = () => {
       ),
     placeholderData: keepPreviousData,
   });
+  useClampPage(paginacion, pacientesQuery.data?.totalPages);
 
   const limpiarFiltros = () => {
     setBusqueda('');
@@ -138,8 +139,6 @@ export const PatientsPage = () => {
   const datos = pacientesQuery.data;
   const total = datos?.total ?? 0;
   const totalPaginas = datos?.totalPages ?? 1;
-  const desde = total === 0 ? 0 : (pagina - 1) * porPagina + 1;
-  const hasta = Math.min(pagina * porPagina, total);
 
   return (
     <div className="space-y-5">
@@ -244,18 +243,6 @@ export const PatientsPage = () => {
             </Field>
 
             <div className="flex items-end gap-2">
-              <Field label={t('pacientes.lista.porPagina')} className="flex-1">
-                <Select
-                  value={String(porPagina)}
-                  onChange={(event) => setPorPagina(Number(event.target.value))}
-                >
-                  {TAMANOS_PAGINA.map((tamano) => (
-                    <option key={tamano} value={tamano}>
-                      {tamano}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
               <Button
                 variant="secondary"
                 onClick={limpiarFiltros}
@@ -359,40 +346,15 @@ export const PatientsPage = () => {
             </Table>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-ink-subtle">
-              {t('pacientes.lista.indicador', {
-                desde: formatNumber(desde),
-                hasta: formatNumber(hasta),
-                total: formatNumber(total),
-              })}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={pagina <= 1 || pacientesQuery.isFetching}
-                onClick={() => setPagina((valor) => Math.max(1, valor - 1))}
-              >
-                {t('pacientes.lista.anterior')}
-              </Button>
-              <span className="text-xs text-ink-muted">
-                {t('pacientes.lista.paginacion', {
-                  pagina: formatNumber(pagina),
-                  paginas: formatNumber(totalPaginas),
-                  total: formatNumber(total),
-                })}
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={pagina >= totalPaginas || pacientesQuery.isFetching}
-                onClick={() => setPagina((valor) => valor + 1)}
-              >
-                {t('pacientes.lista.siguiente')}
-              </Button>
-            </div>
-          </div>
+          <PaginationBar
+            page={pagina}
+            totalPages={totalPaginas}
+            total={total}
+            pageSize={porPagina}
+            onPageChange={setPage}
+            onPageSizeChange={paginacion.setPageSize}
+            busy={pacientesQuery.isFetching}
+          />
         </CardContent>
       </Card>
     </div>

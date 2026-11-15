@@ -24,7 +24,9 @@ import { CobroDialog } from '../components/caja/CobroDialog';
 import { DocumentoDetalle } from '../components/caja/DocumentoDetalle';
 import { LibrosFiscalesPanel } from '../components/caja/LibrosFiscalesPanel';
 import { TasaDelDia } from '../components/caja/TasaDelDia';
+import { PaginationBar } from '../components/PaginationBar';
 import { useNotice } from '../hooks/useNotice';
+import { useClampPage, useListPage, usePaginatedItems } from '../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../lib/api';
 import {
   FILTROS_VACIOS,
@@ -53,10 +55,10 @@ import {
 import { billingApi } from '../lib/endpoints';
 import { formatDate, formatDateTime } from '../lib/format';
 import { t } from '../lib/i18n';
+import { DEFAULT_LIST_PAGE_SIZE } from '../lib/pagination';
 import { useAuth } from '../providers/AuthProvider';
 
 const ESTADOS = ['borrador', 'emitida', 'parcial', 'pagada', 'anulada'] as const;
-const POR_PAGINA = 20;
 
 type Vista = 'pendientes' | 'historial' | 'libros' | 'catalogo';
 type DialogoAbierto =
@@ -95,8 +97,12 @@ export const CajaPage = () => {
   const [abierto, setAbierto] = useState<string | null>(null);
   const [lineas, setLineas] = useState<EditableLine[]>([]);
   const [filtros, setFiltros] = useState<FiltrosDelHistorial>(FILTROS_VACIOS);
-  const [pagina, setPagina] = useState(1);
   const [dialogo, setDialogo] = useState<DialogoAbierto>(null);
+
+  // Dos listas, dos paginaciones: la de los borradores y la del historial.
+  const paginacionPendientes = useListPage('caja-pendientes', DEFAULT_LIST_PAGE_SIZE);
+  const paginacionHistorial = useListPage('caja-historial', DEFAULT_LIST_PAGE_SIZE);
+  const { resetPage: resetHistorial } = paginacionHistorial;
 
   const pendientes = useQuery({
     queryKey: ['billing', 'drafts'],
@@ -111,7 +117,11 @@ export const CajaPage = () => {
     queryFn: ({ signal }) => billingApi.rateToday(signal),
   });
 
-  const parametros = aParametrosDeConsulta(filtros, pagina, POR_PAGINA);
+  const parametros = aParametrosDeConsulta(
+    filtros,
+    paginacionHistorial.page,
+    paginacionHistorial.pageSize,
+  );
   const historial = useQuery({
     queryKey: ['billing', 'invoices', parametros],
     queryFn: ({ signal }) =>
@@ -131,6 +141,7 @@ export const CajaPage = () => {
     // Con un rango invertido no se consulta: se avisa (igual que en la auditoría).
     enabled: !rangoInvalido(filtros),
   });
+  useClampPage(paginacionHistorial, historial.data?.totalPages);
 
   /** El documento abierto: un borrador se pide por su ruta y una factura por la suya. */
   const detalleBorrador = useQuery({
@@ -219,6 +230,7 @@ export const CajaPage = () => {
   };
 
   const listaBorradores = pendientes.data?.items ?? [];
+  const borradoresPagina = usePaginatedItems(listaBorradores, paginacionPendientes);
   const listaHistorial = historial.data?.items ?? [];
   const seleccionado = listaHistorial.find((item) => item.id === abierto) ?? null;
   /** El historial también lista borradores: al abrir uno se avisa y se lleva a Pendientes. */
@@ -322,7 +334,7 @@ export const CajaPage = () => {
                     <EmptyState title={t('caja.vacio')} description={t('caja.vacio.texto')} />
                   )}
                   <ul className="space-y-2">
-                    {listaBorradores.map((borrador) => (
+                    {borradoresPagina.items.map((borrador) => (
                       <li key={borrador.id}>
                         <button
                           type="button"
@@ -352,6 +364,14 @@ export const CajaPage = () => {
                       </li>
                     ))}
                   </ul>
+                  <PaginationBar
+                    page={borradoresPagina.page}
+                    totalPages={borradoresPagina.totalPages}
+                    total={borradoresPagina.total}
+                    pageSize={paginacionPendientes.pageSize}
+                    onPageChange={paginacionPendientes.setPage}
+                    onPageSizeChange={paginacionPendientes.setPageSize}
+                  />
                 </CardContent>
               </Card>
             ) : (
@@ -369,7 +389,7 @@ export const CajaPage = () => {
                         value={filtros.status}
                         onChange={(evento) => {
                           setFiltros((actuales) => ({ ...actuales, status: evento.target.value }));
-                          setPagina(1);
+                          resetHistorial();
                         }}
                       >
                         <option value="">{t('caja.historial.todos')}</option>
@@ -395,7 +415,7 @@ export const CajaPage = () => {
                           value={filtros.from}
                           onChange={(evento) => {
                             setFiltros((actuales) => ({ ...actuales, from: evento.target.value }));
-                            setPagina(1);
+                            resetHistorial();
                           }}
                         />
                       </label>
@@ -408,7 +428,7 @@ export const CajaPage = () => {
                           value={filtros.to}
                           onChange={(evento) => {
                             setFiltros((actuales) => ({ ...actuales, to: evento.target.value }));
-                            setPagina(1);
+                            resetHistorial();
                           }}
                         />
                       </label>
@@ -423,7 +443,7 @@ export const CajaPage = () => {
                         value={filtros.search}
                         onChange={(evento) => {
                           setFiltros((actuales) => ({ ...actuales, search: evento.target.value }));
-                          setPagina(1);
+                          resetHistorial();
                         }}
                       />
                     </label>
@@ -438,7 +458,7 @@ export const CajaPage = () => {
                         variant="ghost"
                         onClick={() => {
                           setFiltros(FILTROS_VACIOS);
-                          setPagina(1);
+                          resetHistorial();
                         }}
                       >
                         {t('caja.historial.limpiar')}
@@ -504,34 +524,15 @@ export const CajaPage = () => {
                     ))}
                   </ul>
 
-                  {historial.data !== undefined && historial.data.total > 0 && (
-                    <div className="flex items-center justify-between border-t border-line pt-2 text-xs text-ink-muted">
-                      <span>
-                        {t('caja.historial.cuantos', { total: historial.data.total })} ·{' '}
-                        {t('caja.historial.pagina', {
-                          pagina: historial.data.page,
-                          paginas: historial.data.totalPages,
-                        })}
-                      </span>
-                      <span className="flex gap-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={pagina <= 1}
-                          onClick={() => setPagina((actual) => Math.max(1, actual - 1))}
-                        >
-                          {t('caja.historial.anterior')}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={pagina >= historial.data.totalPages}
-                          onClick={() => setPagina((actual) => actual + 1)}
-                        >
-                          {t('caja.historial.siguiente')}
-                        </Button>
-                      </span>
-                    </div>
+                  {historial.data !== undefined && (
+                    <PaginationBar
+                      page={paginacionHistorial.page}
+                      totalPages={historial.data.totalPages}
+                      total={historial.data.total}
+                      pageSize={paginacionHistorial.pageSize}
+                      onPageChange={paginacionHistorial.setPage}
+                      onPageSizeChange={paginacionHistorial.setPageSize}
+                    />
                   )}
                 </CardContent>
               </Card>

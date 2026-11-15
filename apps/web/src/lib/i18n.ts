@@ -63,6 +63,13 @@ const DICCIONARIO = {
   'comun.sinDato': '—',
   'comun.desconocido': 'Sin dato',
   /** Nombre del canal por el que habla un paciente (bandeja y conversaciones). */
+  // --- Paginación de listas -------------------------------------------------
+  'paginacion.anterior': 'Anterior',
+  'paginacion.siguiente': 'Siguiente',
+  'paginacion.porPagina': 'Por página',
+  'paginacion.pagina': 'Página {pagina} de {paginas}',
+  'paginacion.mostrando': 'Mostrando {desde}–{hasta} de {total}',
+
   'comun.canal.telegram': 'Telegram',
   'comun.canal.whatsapp': 'WhatsApp',
   'comun.canal.registro': 'Registro',

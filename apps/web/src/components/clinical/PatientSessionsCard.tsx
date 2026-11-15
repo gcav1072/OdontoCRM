@@ -4,11 +4,14 @@ import { useQuery } from '@tanstack/react-query';
 import { FileClock, History } from 'lucide-react';
 import { useState } from 'react';
 
+import { useListPage, usePaginatedItems } from '../../hooks/usePaginatedItems';
 import { sessionStatusLabel } from '../../lib/clinical-session';
 import { clinicalApi } from '../../lib/endpoints';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { t } from '../../lib/i18n';
+import { DEFAULT_CARD_PAGE_SIZE } from '../../lib/pagination';
 import { useAuth } from '../../providers/AuthProvider';
+import { PaginationBar } from '../PaginationBar';
 import { SessionReadDialog } from './SessionDetailView';
 
 /**
@@ -75,9 +78,11 @@ export const PatientSessionsCard = ({
     staleTime: 30_000,
   });
 
-  if (!puedeLeer) return null;
-
   const sesiones = listado.data?.items ?? [];
+  const lista = useListPage('paciente-sesiones', DEFAULT_CARD_PAGE_SIZE);
+  const pagina = usePaginatedItems(sesiones, lista);
+
+  if (!puedeLeer) return null;
 
   return (
     <Card>
@@ -99,11 +104,21 @@ export const PatientSessionsCard = ({
         )}
 
         {sesiones.length > 0 && (
-          <ul className="space-y-2">
-            {sesiones.map((sesion) => (
-              <Fila key={sesion.id} sesion={sesion} onVer={() => setAbierta(sesion.id)} />
-            ))}
-          </ul>
+          <>
+            <ul className="space-y-2">
+              {pagina.items.map((sesion) => (
+                <Fila key={sesion.id} sesion={sesion} onVer={() => setAbierta(sesion.id)} />
+              ))}
+            </ul>
+            <PaginationBar
+              page={pagina.page}
+              totalPages={pagina.totalPages}
+              total={pagina.total}
+              pageSize={lista.pageSize}
+              onPageChange={lista.setPage}
+              onPageSizeChange={lista.setPageSize}
+            />
+          </>
         )}
       </CardContent>
 

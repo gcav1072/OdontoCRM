@@ -18,8 +18,10 @@ import { AuditExportButton } from '../components/audit/AuditExportButton';
 import { AuditFilters } from '../components/audit/AuditFilters';
 import { AuditTable } from '../components/audit/AuditTable';
 import { NoticeBanner } from '../components/NoticeBanner';
+import { PaginationBar } from '../components/PaginationBar';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useNotice } from '../hooks/useNotice';
+import { useClampPage, useListPage } from '../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../lib/api';
 import {
   auditKeys,
@@ -29,11 +31,8 @@ import {
   type AuditFilterState,
 } from '../lib/audit';
 import { auditApi } from '../lib/endpoints';
-import { formatNumber } from '../lib/format';
 import { t } from '../lib/i18n';
-
-/** Filas por página del listado (el máximo de la API es 200; la exportación usa otro tamaño). */
-const POR_PAGINA = 50;
+import { DEFAULT_LIST_PAGE_SIZE } from '../lib/pagination';
 
 /**
  * `/auditoria` (Fase 9): bitácora de accesos y de cambios sensibles con búsqueda
@@ -45,9 +44,11 @@ const POR_PAGINA = 50;
  */
 export const AuditoriaPage = () => {
   const [filtros, setFiltros] = useState<AuditFilterState>(emptyAuditFilters);
-  const [pagina, setPagina] = useState(1);
   const [seleccionado, setSeleccionado] = useState<AuditEventRecord | null>(null);
   const { notice, limpiar, exito, error } = useNotice();
+
+  const paginacion = useListPage('auditoria', DEFAULT_LIST_PAGE_SIZE);
+  const { page: pagina, setPage, resetPage } = paginacion;
 
   // Solo se difieren los textos que se escriben a mano: un `<Select>` o una fecha
   // se aplican al instante, que es lo que espera quien los toca.
@@ -65,22 +66,23 @@ export const AuditoriaPage = () => {
   // identidad solo cuando cambia un valor, así que este efecto no pelea con los
   // botones de paginación).
   useEffect(() => {
-    setPagina(1);
-  }, [parametros]);
+    resetPage();
+  }, [parametros, resetPage]);
 
   const consulta = useQuery({
-    queryKey: auditKeys.events({ ...parametros, page: pagina, pageSize: POR_PAGINA }),
+    queryKey: auditKeys.events({ ...parametros, page: pagina, pageSize: paginacion.pageSize }),
     queryFn: ({ signal }) =>
-      auditApi.events({ ...parametros, page: pagina, pageSize: POR_PAGINA }, signal),
+      auditApi.events({ ...parametros, page: pagina, pageSize: paginacion.pageSize }, signal),
     placeholderData: keepPreviousData,
   });
 
   const datos = consulta.data;
+  useClampPage(paginacion, datos?.totalPages);
   const total = datos?.total ?? 0;
   const totalPaginas = datos?.totalPages ?? 1;
   const resumen = summaryLine({
     page: datos?.page ?? pagina,
-    pageSize: datos?.pageSize ?? POR_PAGINA,
+    pageSize: datos?.pageSize ?? paginacion.pageSize,
     total,
   });
 
@@ -143,35 +145,15 @@ export const AuditoriaPage = () => {
           )}
 
           {datos !== undefined && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-ink-subtle" aria-live="polite">
-                {resumen}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={pagina <= 1 || consulta.isFetching}
-                  onClick={() => setPagina((valor) => Math.max(1, valor - 1))}
-                >
-                  {t('auditoria.anterior')}
-                </Button>
-                <span className="text-xs text-ink-muted">
-                  {t('auditoria.paginacion', {
-                    pagina: formatNumber(pagina),
-                    paginas: formatNumber(totalPaginas),
-                  })}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={pagina >= totalPaginas || consulta.isFetching}
-                  onClick={() => setPagina((valor) => valor + 1)}
-                >
-                  {t('auditoria.siguiente')}
-                </Button>
-              </div>
-            </div>
+            <PaginationBar
+              page={pagina}
+              totalPages={totalPaginas}
+              total={total}
+              pageSize={paginacion.pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={paginacion.setPageSize}
+              busy={consulta.isFetching}
+            />
           )}
         </CardContent>
       </Card>

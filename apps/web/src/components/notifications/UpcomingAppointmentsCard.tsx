@@ -29,6 +29,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { CalendarClock, PhoneCall, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { useClampPage, useListPage } from '../../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../../lib/api';
 import {
   appointmentsApi,
@@ -38,11 +39,12 @@ import {
 import { formatDate } from '../../lib/format';
 import { APPOINTMENT_STATUS_LABELS, CHANNEL_LABELS, t } from '../../lib/i18n';
 import { notificationKeys } from '../../lib/notifications';
+import { DEFAULT_CARD_PAGE_SIZE } from '../../lib/pagination';
 import { formatDateOnly, schedulingKeys, todayInClinic } from '../../lib/scheduling';
+import { PaginationBar } from '../PaginationBar';
 import { AppointmentStatusBadge } from '../scheduling/AppointmentStatusBadge';
 import { NotifyBatchDialog } from '../scheduling/NotifyBatchDialog';
 
-const TAMANO_PAGINA = 25;
 /** Días que se miran hacia adelante por defecto: lo que se avisa con antelación. */
 const DIAS_POR_DEFECTO = 30;
 
@@ -102,14 +104,16 @@ export const UpcomingAppointmentsCard = ({
   const [estado, setEstado] = useState<'' | AppointmentStatus>('');
   const [confirmacion, setConfirmacion] = useState<FiltroConfirmacion>('');
   const [busqueda, setBusqueda] = useState('');
-  const [pagina, setPagina] = useState(1);
   const [notificando, setNotificando] = useState<AppointmentNotificationItem | null>(null);
+
+  const paginacion = useListPage('proximas-citas', DEFAULT_CARD_PAGE_SIZE);
+  const { page: pagina, pageSize, setPage, resetPage } = paginacion;
 
   // Cambiar cualquier filtro devuelve a la primera página (quedarse en la 5 de una
   // lista que ahora tiene 1 hoja muestra una tabla vacía sin explicación).
   useEffect(() => {
-    setPagina(1);
-  }, [desde, hasta, estado, confirmacion, busqueda]);
+    resetPage();
+  }, [desde, hasta, estado, confirmacion, busqueda, resetPage]);
 
   const consulta: AppointmentsNotificationParams = {
     from: desde === '' ? undefined : desde,
@@ -118,7 +122,7 @@ export const UpcomingAppointmentsCard = ({
     confirmed: confirmacion === '' ? undefined : confirmacion === 'si',
     search: busqueda.trim() === '' ? undefined : busqueda.trim(),
     page: pagina,
-    pageSize: TAMANO_PAGINA,
+    pageSize,
   };
 
   const citasQuery = useQuery({
@@ -126,6 +130,7 @@ export const UpcomingAppointmentsCard = ({
     queryFn: ({ signal }) => notificationsApi.appointments(consulta, signal),
     placeholderData: keepPreviousData,
   });
+  useClampPage(paginacion, citasQuery.data?.totalPages);
 
   const confirmar = useMutation({
     mutationFn: (cita: AppointmentNotificationItem) =>
@@ -327,29 +332,14 @@ export const UpcomingAppointmentsCard = ({
               </TableBody>
             </Table>
 
-            {paginas > 1 && (
-              <div className="flex items-center justify-between gap-3">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={pagina <= 1}
-                  onClick={() => setPagina((actual) => Math.max(1, actual - 1))}
-                >
-                  {t('notificaciones.bandeja.anterior')}
-                </Button>
-                <span className="text-xs text-ink-subtle">
-                  {t('notificaciones.bandeja.pagina', { pagina, paginas })}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={pagina >= paginas}
-                  onClick={() => setPagina((actual) => Math.min(paginas, actual + 1))}
-                >
-                  {t('notificaciones.bandeja.siguiente')}
-                </Button>
-              </div>
-            )}
+            <PaginationBar
+              page={pagina}
+              totalPages={paginas}
+              total={total}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={paginacion.setPageSize}
+            />
           </>
         )}
       </CardContent>

@@ -27,19 +27,22 @@ import {
 } from '@odontocrm/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { BellRing, Eye, PhoneCall, RotateCcw, Search } from 'lucide-react';
+import { useEffect } from 'react';
 
+import { useClampPage, useListPage } from '../../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../../lib/api';
 import { notificationsApi, type NotificationsListParams } from '../../lib/endpoints';
 import { formatDateTime } from '../../lib/format';
 import { CHANNEL_LABELS, NOTIFICATION_STATUS_LABELS, t, templateName } from '../../lib/i18n';
 import { notificationKeys } from '../../lib/notifications';
+import { DEFAULT_LIST_PAGE_SIZE } from '../../lib/pagination';
+import { PaginationBar } from '../PaginationBar';
 import {
   NotificationStatusBadge,
   canRetryNotification,
   needsManualContact,
 } from './NotificationStatusBadge';
 
-const TAMANO_PAGINA = 25;
 const RECORTE_ERROR = 48;
 
 /** Filtros distintos de la búsqueda (la búsqueda la difiere la página). */
@@ -61,8 +64,6 @@ export interface NotificationsTableProps {
   /** El mismo texto ya diferido: es el que viaja a la consulta. */
   searchApplied: string;
   onSearchChange: (search: string) => void;
-  page: number;
-  onPageChange: (page: number) => void;
   /** `scheduling:notify`: habilita «Reintentar» y «Marcar contacto hecho». */
   canNotify: boolean;
   onRetry: (record: NotificationRecord) => void;
@@ -88,13 +89,19 @@ export const NotificationsTable = ({
   search,
   searchApplied,
   onSearchChange,
-  page,
-  onPageChange,
   canNotify,
   onRetry,
   onContact,
   onDetail,
 }: NotificationsTableProps) => {
+  const paginacion = useListPage('notificaciones-bandeja', DEFAULT_LIST_PAGE_SIZE);
+  const { page, pageSize, setPage, resetPage } = paginacion;
+
+  // Cambiar cualquier filtro devuelve a la primera página.
+  useEffect(() => {
+    resetPage();
+  }, [filters, searchApplied, resetPage]);
+
   const consulta: NotificationsListParams = {
     status: filters.status === '' ? undefined : filters.status,
     channel: filters.channel === '' ? undefined : filters.channel,
@@ -102,7 +109,7 @@ export const NotificationsTable = ({
     from: filters.from === '' ? undefined : filters.from,
     to: filters.to === '' ? undefined : filters.to,
     page,
-    pageSize: TAMANO_PAGINA,
+    pageSize,
   };
 
   const bandejaQuery = useQuery({
@@ -112,6 +119,7 @@ export const NotificationsTable = ({
   });
 
   const datos = bandejaQuery.data;
+  useClampPage(paginacion, datos?.totalPages);
   const total = datos?.total ?? 0;
   const totalPaginas = datos?.totalPages ?? 1;
 
@@ -317,31 +325,15 @@ export const NotificationsTable = ({
           </Table>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <p className="text-xs text-ink-subtle">
-            {t('notificaciones.bandeja.total', { total })}
-            {' · '}
-            {t('notificaciones.bandeja.pagina', { pagina: page, paginas: totalPaginas })}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={page <= 1 || bandejaQuery.isFetching}
-              onClick={() => onPageChange(Math.max(1, page - 1))}
-            >
-              {t('notificaciones.bandeja.anterior')}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={page >= totalPaginas || bandejaQuery.isFetching}
-              onClick={() => onPageChange(page + 1)}
-            >
-              {t('notificaciones.bandeja.siguiente')}
-            </Button>
-          </div>
-        </div>
+        <PaginationBar
+          page={page}
+          totalPages={totalPaginas}
+          total={total}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={paginacion.setPageSize}
+          busy={bandejaQuery.isFetching}
+        />
       </CardContent>
     </Card>
   );

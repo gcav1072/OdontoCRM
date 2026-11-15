@@ -21,13 +21,15 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { CalendarX, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { useClampPage, useListPage } from '../../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../../lib/api';
 import { appointmentsApi, type AppointmentCancellationsParams } from '../../lib/endpoints';
 import { formatRelative } from '../../lib/format';
 import { CHANNEL_LABELS, t } from '../../lib/i18n';
+import { DEFAULT_CARD_PAGE_SIZE } from '../../lib/pagination';
 import { formatDateOnly, schedulingKeys, todayInClinic } from '../../lib/scheduling';
+import { PaginationBar } from '../PaginationBar';
 
-const TAMANO_PAGINA = 20;
 /** Días hacia atrás que se miran por defecto. */
 const DIAS_POR_DEFECTO = 30;
 
@@ -52,18 +54,20 @@ export const PatientCancellationsCard = () => {
   const hoy = todayInClinic();
   const [desde, setDesde] = useState(() => desplazar(hoy, -DIAS_POR_DEFECTO));
   const [hasta, setHasta] = useState(hoy);
-  const [pagina, setPagina] = useState(1);
+
+  const paginacion = useListPage('cancelaciones-paciente', DEFAULT_CARD_PAGE_SIZE);
+  const { page: pagina, pageSize, setPage, resetPage } = paginacion;
 
   // Cambiar el rango devuelve a la primera página.
   useEffect(() => {
-    setPagina(1);
-  }, [desde, hasta]);
+    resetPage();
+  }, [desde, hasta, resetPage]);
 
   const consulta: AppointmentCancellationsParams = {
     from: desde === '' ? undefined : desde,
     to: hasta === '' ? undefined : hasta,
     page: pagina,
-    pageSize: TAMANO_PAGINA,
+    pageSize,
   };
 
   const query = useQuery({
@@ -73,6 +77,7 @@ export const PatientCancellationsCard = () => {
   });
 
   const pagina1 = query.data;
+  useClampPage(paginacion, pagina1?.totalPages);
   const total = pagina1?.total ?? 0;
   const paginas = pagina1?.totalPages ?? 1;
 
@@ -157,27 +162,14 @@ export const PatientCancellationsCard = () => {
               </TableBody>
             </Table>
 
-            {paginas > 1 && (
-              <div className="flex items-center justify-between gap-3 text-sm text-ink-muted">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={pagina <= 1}
-                  onClick={() => setPagina((valor) => Math.max(1, valor - 1))}
-                >
-                  {t('programacion.cancelaciones.anterior')}
-                </Button>
-                <span>{t('programacion.cancelaciones.pagina', { pagina, paginas })}</span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={pagina >= paginas}
-                  onClick={() => setPagina((valor) => Math.min(paginas, valor + 1))}
-                >
-                  {t('programacion.cancelaciones.siguiente')}
-                </Button>
-              </div>
-            )}
+            <PaginationBar
+              page={pagina}
+              totalPages={paginas}
+              total={total}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={paginacion.setPageSize}
+            />
           </>
         )}
       </CardContent>

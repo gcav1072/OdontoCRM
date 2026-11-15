@@ -1,4 +1,4 @@
-import { DEFAULT_PAGE_SIZE, ROLE_PERMISSIONS, ROLES, type UserSummary } from '@odontocrm/contracts';
+import { ROLE_PERMISSIONS, ROLES, type UserSummary } from '@odontocrm/contracts';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
   Alert,
@@ -11,7 +11,6 @@ import {
   EmptyState,
   Field,
   Input,
-  Select,
   Spinner,
   Table,
   TableBody,
@@ -30,12 +29,15 @@ import { ResetPasswordDialog } from '../components/users/ResetPasswordDialog';
 import { TemporaryPasswordDialog } from '../components/users/TemporaryPasswordDialog';
 import { UserStatusDialog } from '../components/users/UserStatusDialog';
 import type { RoleOption } from '../components/users/RolePicker';
+import { PaginationBar } from '../components/PaginationBar';
 import { useNotice } from '../hooks/useNotice';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useClampPage, useListPage } from '../hooks/usePaginatedItems';
 import { apiErrorMessage } from '../lib/api';
 import { usersApi } from '../lib/endpoints';
-import { formatDateTime, formatNumber, formatRelative } from '../lib/format';
+import { formatDateTime, formatRelative } from '../lib/format';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, t } from '../lib/i18n';
+import { DEFAULT_LIST_PAGE_SIZE } from '../lib/pagination';
 import { useAuth } from '../providers/AuthProvider';
 
 type DialogoState =
@@ -45,8 +47,6 @@ type DialogoState =
   | { tipo: 'estado'; usuario: UserSummary }
   | { tipo: 'restablecer'; usuario: UserSummary }
   | { tipo: 'temporal'; usuario: UserSummary; contrasena: string | null };
-
-const TAMANOS_PAGINA = [10, DEFAULT_PAGE_SIZE, 50] as const;
 
 /**
  * Módulo de usuarios (Fase 1): listado con búsqueda y paginación, alta, edición
@@ -58,16 +58,17 @@ export const UsersPage = () => {
   const { notice, limpiar, exito } = useNotice();
 
   const [busqueda, setBusqueda] = useState('');
-  const [pagina, setPagina] = useState(1);
-  const [porPagina, setPorPagina] = useState<number>(DEFAULT_PAGE_SIZE);
   const [dialogo, setDialogo] = useState<DialogoState>({ tipo: 'ninguno' });
+
+  const paginacion = useListPage('usuarios', DEFAULT_LIST_PAGE_SIZE);
+  const { page: pagina, pageSize: porPagina, setPage, resetPage } = paginacion;
 
   const busquedaDiferida = useDebouncedValue(busqueda, 350);
 
   // Al cambiar el filtro o el tamaño de página se vuelve a la primera.
   useEffect(() => {
-    setPagina(1);
-  }, [busquedaDiferida, porPagina]);
+    resetPage();
+  }, [busquedaDiferida, porPagina, resetPage]);
 
   const usuariosQuery = useQuery({
     queryKey: ['usuarios', { busqueda: busquedaDiferida, pagina, porPagina }],
@@ -75,6 +76,7 @@ export const UsersPage = () => {
       usersApi.list({ search: busquedaDiferida.trim(), page: pagina, pageSize: porPagina }, signal),
     placeholderData: keepPreviousData,
   });
+  useClampPage(paginacion, usuariosQuery.data?.totalPages);
 
   // Catálogo del servidor con respaldo en los contratos: si la consulta falla,
   // el formulario sigue pudiendo asignar roles y mostrar sus permisos.
@@ -95,8 +97,6 @@ export const UsersPage = () => {
   const pagina_ = usuariosQuery.data;
   const total = pagina_?.total ?? 0;
   const totalPaginas = pagina_?.totalPages ?? 1;
-  const desde = total === 0 ? 0 : (pagina - 1) * porPagina + 1;
-  const hasta = Math.min(pagina * porPagina, total);
 
   /** Refresca el listado y muestra el aviso de éxito con el nombre afectado. */
   const confirmar = (mensaje: string, nombre: string) => {
@@ -138,19 +138,6 @@ export const UsersPage = () => {
                   onChange={(event) => setBusqueda(event.target.value)}
                 />
               </div>
-            </Field>
-
-            <Field label={t('usuarios.porPagina')} className="@2xl:w-32">
-              <Select
-                value={String(porPagina)}
-                onChange={(event) => setPorPagina(Number(event.target.value))}
-              >
-                {TAMANOS_PAGINA.map((tamano) => (
-                  <option key={tamano} value={tamano}>
-                    {tamano}
-                  </option>
-                ))}
-              </Select>
             </Field>
           </div>
 
@@ -288,36 +275,15 @@ export const UsersPage = () => {
             </Table>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-ink-subtle">
-              {t('usuarios.indicador', {
-                desde: formatNumber(desde),
-                hasta: formatNumber(hasta),
-                total: formatNumber(total),
-              })}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={pagina <= 1 || usuariosQuery.isFetching}
-                onClick={() => setPagina((valor) => Math.max(1, valor - 1))}
-              >
-                {t('usuarios.anterior')}
-              </Button>
-              <span className="text-xs text-ink-muted">
-                {t('usuarios.paginacion', { pagina, paginas: totalPaginas, total })}
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={pagina >= totalPaginas || usuariosQuery.isFetching}
-                onClick={() => setPagina((valor) => valor + 1)}
-              >
-                {t('usuarios.siguiente')}
-              </Button>
-            </div>
-          </div>
+          <PaginationBar
+            page={pagina}
+            totalPages={totalPaginas}
+            total={total}
+            pageSize={porPagina}
+            onPageChange={setPage}
+            onPageSizeChange={paginacion.setPageSize}
+            busy={usuariosQuery.isFetching}
+          />
         </CardContent>
       </Card>
 
