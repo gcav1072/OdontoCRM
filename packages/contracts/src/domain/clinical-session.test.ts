@@ -31,9 +31,31 @@ describe('catálogos de la sesión', () => {
     expect(SESSION_MATERIAL_CODES).toContain('otros');
   });
 
-  it('un procedimiento de fuera del catálogo no pasa', () => {
-    const result = sessionProcedureSchema.safeParse({ code: 'sacar_muela' });
-    expect(result.success).toBe(false);
+  it('un servicio de fuera del catálogo entra con su nombre; sin nombre no pasa', () => {
+    // El código solo no alcanza: la sesión no sabría cómo imprimir el procedimiento.
+    expect(sessionProcedureSchema.safeParse({ code: 'sacar_muela' }).success).toBe(false);
+    // El código del arancel tiene la misma forma que los del catálogo clínico.
+    expect(
+      sessionProcedureSchema.safeParse({ code: 'Sacar Muela', label: 'Cirugía' }).success,
+    ).toBe(false);
+
+    const conNombre = sessionProcedureSchema.parse({
+      code: 'cirugia_muela_juicio',
+      label: 'Cirugía de la muela del juicio',
+    });
+    expect(sessionProcedureText(conNombre)).toBe('Cirugía de la muela del juicio');
+  });
+
+  it('el nombre del arancel manda sobre la etiqueta de fábrica cuando viaja', () => {
+    const renombrado = sessionProcedureSchema.parse({
+      code: 'profilaxis',
+      label: 'Limpieza dental profunda',
+    });
+    expect(sessionProcedureText(renombrado)).toBe('Limpieza dental profunda');
+    // Sin nombre, sigue la etiqueta del catálogo clínico (los datos viejos no cambian).
+    expect(sessionProcedureText(sessionProcedureSchema.parse({ code: 'profilaxis' }))).toBe(
+      'Profilaxis (limpieza)',
+    );
   });
 
   it('«otro procedimiento» exige el texto libre', () => {
@@ -264,13 +286,15 @@ describe('lo que el evento publica de una sesión cerrada (ADR 0041)', () => {
     expect(sessionProcedureBlocks(procedimientos)).toEqual([
       {
         code: 'obturacion_resina',
+        label: null,
         detail: null,
         toothNumber: 26,
         surfaces: ['occlusal', 'mesial'],
       },
-      { code: 'profilaxis', detail: null, toothNumber: null, surfaces: [] },
+      { code: 'profilaxis', label: null, detail: null, toothNumber: null, surfaces: [] },
       {
         code: 'otros',
+        label: null,
         detail: 'Sellado de fosas profundo',
         toothNumber: 36,
         surfaces: ['occlusal'],

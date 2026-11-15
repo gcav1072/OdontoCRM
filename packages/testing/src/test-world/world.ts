@@ -1,8 +1,12 @@
 import {
+  buildPeriodontalChart,
   clinicalAlerts,
   CLINICAL_SECTION_KEYS,
   conditionsConflict,
   formatDocument,
+  periodontalMetrics,
+  PERIODONTAL_SCHEMA_VERSION,
+  suggestPeriodontalDiagnosis,
   TEST_MODE_SEED,
   type AppointmentStatus,
   type Channel,
@@ -10,6 +14,12 @@ import {
   type ClinicalSessionContent,
   type DocType,
   type PatientStatus,
+  type PeriodontalChart,
+  type PeriodontalDiagnosis,
+  type PeriodontalMetrics,
+  type PeriodontalRiskFactors,
+  type PeriodontalSite,
+  type PeriodontalSites,
   type Sex,
   type ToothCondition,
   type ToothSurface,
@@ -210,6 +220,30 @@ export interface TestWorldPrescription {
   items: TestWorldPrescriptionItem[];
 }
 
+/**
+ * Un **periodontograma** del mundo: el documento de examen que el servicio guarda
+ * en `periodontogram_exams` (32 piezas, 6 sitios por pieza). Se siembran
+ * finalizados en la fecha de la sesión, para que la pestaña del paciente y la
+ * comparación longitudinal tengan historia real.
+ */
+export interface TestWorldPeriodontalExam {
+  id: string;
+  patientId: string;
+  sessionId: string;
+  status: 'finalizado';
+  /** Fecha clínica del sondaje (`YYYY-MM-DD`). */
+  examDate: string;
+  chart: PeriodontalChart;
+  riskFactors: PeriodontalRiskFactors;
+  diagnosis: PeriodontalDiagnosis | null;
+  metrics: PeriodontalMetrics;
+  notes: string;
+  revision: number;
+  schemaVersion: number;
+  createdAt: string;
+  finalizedAt: string;
+}
+
 export interface TestWorld {
   seed: string;
   anchor: string;
@@ -223,6 +257,8 @@ export interface TestWorld {
   sessions: TestWorldSession[];
   prescriptions: TestWorldPrescription[];
   findings: TestWorldFinding[];
+  /** Periodontogramas finalizados de los perfiles periodontales y crónicos. */
+  periodontalExams: TestWorldPeriodontalExam[];
   /** Tasas, aranceles, facturas, cobros y nota de crédito (Fase 11). */
   billing: TestWorldBilling;
   totals: {
@@ -236,6 +272,7 @@ export interface TestWorld {
     sessions: number;
     prescriptions: number;
     findings: number;
+    periodontalExams: number;
     rates: number;
     aranceles: number;
     invoices: number;
@@ -573,6 +610,173 @@ const findingsFor = (
   }
 
   return findings;
+};
+
+/* ── Periodontogramas ──────────────────────────────────────────────────────── */
+
+/** Perfiles con periodontograma: la enfermedad periodontal y los crónicos que la agravan. */
+const PERFILES_CON_PERIODONTOGRAMA = new Set<TestClinicalProfile>([
+  'periodontal',
+  'diabetes',
+  'edentulo_parcial',
+]);
+
+/**
+ * La severidad de cada examen: el primero de la serie sale peor que el segundo,
+ * para que la comparación longitudinal del periodontograma tenga algo que contar.
+ */
+const severidadDeExamen = (profile: TestClinicalProfile, sessionNumber: number): number => {
+  if (profile === 'periodontal') return sessionNumber === 1 ? 0.82 : 0.5;
+  if (profile === 'diabetes') return 0.58;
+  return 0.68;
+};
+
+/** Un sitio sondado con valores coherentes con la severidad del examen. */
+const sitioDeExamen = (rng: SeededRandom, severidad: number): PeriodontalSite => ({
+  pd: rng.weighted([
+    { value: 1, weight: Math.max(1, Math.round(10 - severidad * 8)) },
+    { value: 2, weight: 8 },
+    { value: 3, weight: 5 },
+    { value: 4, weight: severidad > 0.55 ? 3 : 1 },
+    { value: 5, weight: severidad > 0.7 ? 1 : 0 },
+  ]),
+  gm: rng.bool(0.2) ? -rng.int(1, 2) : 0,
+  bop: rng.bool(0.12 + severidad * 0.3),
+  plaque: rng.bool(0.12 + severidad * 0.18),
+  suppuration: severidad > 0.7 && rng.bool(0.02),
+});
+
+const sitiosDeExamen = (rng: SeededRandom, severidad: number): PeriodontalSites => [
+  sitioDeExamen(rng, severidad),
+  sitioDeExamen(rng, severidad),
+  sitioDeExamen(rng, severidad),
+];
+
+/**
+ * Genera los periodontogramas de los pacientes que ya tienen sesiones cerradas.
+ *
+ * Usa un generador **propio** por paciente (derivado de la semilla) para no mover
+ * la secuencia del mundo existente: añadir periodontogramas no puede cambiar los
+ * pacientes, las citas ni las facturas que ya se sembraban.
+ */
+const buildPeriodontalExams = (input: {
+  patients: readonly TestWorldPatient[];
+  sessions: readonly TestWorldSession[];
+  findings: readonly TestWorldFinding[];
+}): TestWorldPeriodontalExam[] => {
+  const exams: TestWorldPeriodontalExam[] = [];
+  const sesionesPorPaciente = new Map<string, TestWorldSession[]>();
+  for (const session of input.sessions) {
+    const lista = sesionesPorPaciente.get(session.patientId) ?? [];
+    lista.push(session);
+    sesionesPorPaciente.set(session.patientId, lista);
+  }
+
+  for (const patient of input.patients) {
+    if (!PERFILES_CON_PERIODONTOGRAMA.has(patient.profile)) continue;
+    const sesiones = (sesionesPorPaciente.get(patient.id) ?? []).sort((left, right) =>
+      left.closedAt.localeCompare(right.closedAt),
+    );
+    if (sesiones.length === 0) continue;
+
+    const delPaciente = input.findings.filter((finding) => finding.patientId === patient.id);
+    const missing = delPaciente
+      .filter(
+        (finding) =>
+          finding.surface === null &&
+          finding.toothNumber < 51 &&
+          (finding.condition === 'ausente' || finding.condition === 'extraida'),
+      )
+      .map((finding) => finding.toothNumber);
+    const implants = delPaciente
+      .filter(
+        (finding) =>
+          finding.surface === null && finding.toothNumber < 51 && finding.condition === 'implante',
+      )
+      .map((finding) => finding.toothNumber);
+
+    const rng = createRng(`${TEST_MODE_SEED}:periodontograma:${patient.docNumber}`);
+    const fechas = new Set<string>();
+
+    for (const session of sesiones) {
+      const examDate = clinicDate(new Date(session.closedAt));
+      // Dos sesiones el mismo día serían dos sondajes de la misma boca: se deja uno.
+      if (fechas.has(examDate)) continue;
+      fechas.add(examDate);
+
+      const severidad = severidadDeExamen(patient.profile, session.sessionNumber);
+      const chart = buildPeriodontalChart({ missing, implants }).map((tooth) => {
+        if (tooth.missing) return tooth;
+        const mobility: 1 | 2 | null =
+          !tooth.implant && rng.bool(severidad * 0.07)
+            ? severidad > 0.75 && rng.bool(0.25)
+              ? 2
+              : 1
+            : null;
+        return {
+          ...tooth,
+          mobility,
+          vestibular: sitiosDeExamen(rng, severidad),
+          lingual: sitiosDeExamen(rng, severidad),
+        };
+      });
+
+      // Un sitio interproximal profundo y medido: la clasificación deja de ser «sin
+      // criterios» y el examen se lee como un caso periodontal de verdad.
+      const primera = chart.find((tooth) => !tooth.missing);
+      if (primera !== undefined) {
+        const pd = severidad >= 0.7 ? 5 : severidad >= 0.5 ? 4 : 3;
+        primera.vestibular[1] = {
+          ...primera.vestibular[1],
+          pd,
+          gm: severidad >= 0.7 ? -1 : 0,
+          bop: true,
+        };
+      }
+
+      const riskFactors: PeriodontalRiskFactors =
+        patient.profile === 'diabetes'
+          ? { smoking: 'no', diabetes: 'controlada', hba1c: 6.8 }
+          : patient.profile === 'edentulo_parcial'
+            ? { smoking: rng.pick(['menos10', 'mas10'] as const), diabetes: 'no', hba1c: null }
+            : { smoking: rng.pick(['no', 'menos10'] as const), diabetes: 'no', hba1c: null };
+
+      const metrics = periodontalMetrics(chart);
+      const sugerencia = suggestPeriodontalDiagnosis(metrics, riskFactors);
+      const diagnosis =
+        sugerencia.stage === null
+          ? null
+          : {
+              stage: sugerencia.stage,
+              grade: sugerencia.grade,
+              notes: 'Clasificación de prueba del mundo de test (AAP/EFP 2018).',
+            };
+
+      const finalizado = new Date(new Date(session.closedAt).getTime() + 5 * 60_000);
+      const creado = new Date(new Date(session.closedAt).getTime() - 15 * 60_000);
+      exams.push({
+        id: deterministicUuid(
+          'periodontal_exam',
+          `${patient.docNumber}:${String(session.sessionNumber)}`,
+        ),
+        patientId: patient.id,
+        sessionId: session.id,
+        status: 'finalizado',
+        examDate,
+        chart,
+        riskFactors,
+        diagnosis,
+        metrics,
+        notes: 'MODO TEST: periodontograma ficticio (ADR 0020).',
+        revision: 1,
+        schemaVersion: PERIODONTAL_SCHEMA_VERSION,
+        createdAt: creado.toISOString(),
+        finalizedAt: finalizado.toISOString(),
+      });
+    }
+  }
+
+  return exams;
 };
 
 /**
@@ -1153,6 +1357,8 @@ export const buildTestWorld = (options: TestWorldOptions = {}): TestWorld => {
     }
   }
 
+  const periodontalExams = buildPeriodontalExams({ patients, sessions, findings });
+
   // --- 5. Facturación: tasas, aranceles, facturas, cobros y la nota de crédito ---
   //     Va al final a propósito: factura las sesiones que acaban de construirse, con
   //     su propio generador derivado de la semilla.
@@ -1170,6 +1376,7 @@ export const buildTestWorld = (options: TestWorldOptions = {}): TestWorld => {
     sessions,
     prescriptions,
     findings,
+    periodontalExams,
     billing,
     totals: {
       patients: patients.length,
@@ -1182,6 +1389,7 @@ export const buildTestWorld = (options: TestWorldOptions = {}): TestWorld => {
       sessions: sessions.length,
       prescriptions: prescriptions.length,
       findings: findings.length,
+      periodontalExams: periodontalExams.length,
       rates: billing.rates.length,
       aranceles: billing.aranceles.length,
       invoices: billing.invoices.length,

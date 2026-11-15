@@ -52,6 +52,8 @@ const ids = {
   citas: world.appointments.map((appointment) => appointment.id),
   cupos: world.capacities.map((capacity) => capacity.date),
   sesiones: world.sessions.map((session) => session.id),
+  odontogramas: world.findings.map((finding) => finding.odontogramId),
+  periodontogramas: world.periodontalExams.map((exam) => exam.id),
   facturas: world.billing.invoices.map((invoice) => invoice.id),
   cobros: world.billing.invoices.flatMap((invoice) => invoice.payments.map((pago) => pago.id)),
   notas: world.billing.invoices.flatMap((invoice) =>
@@ -186,6 +188,10 @@ const verificarAgenda = async () => {
     `select id, request_id as "requestId", patient_id as "patientId", to_char(appointment_date, 'YYYY-MM-DD') as "date",
             to_char(start_time, 'HH24:MI') as "startTime", to_char(end_time, 'HH24:MI') as "endTime",
             status, call_count as "callCount",
+            to_char(confirmed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "confirmedAt",
+            confirmed_channel as "confirmedChannel",
+            to_char(cancelled_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "cancelledAt",
+            cancelled_channel as "cancelledChannel",
             to_char(checked_in_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "checkedInAt",
             to_char(started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startedAt",
             to_char(finished_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "finishedAt",
@@ -213,6 +219,11 @@ const verificarAgenda = async () => {
       endTime: appointment.endTime,
       status: appointment.status,
       callCount: appointment.callCount,
+      confirmedAt: appointment.confirmedAt,
+      // El canal lo declara el seed: el mundo no distingue si fue Telegram o WhatsApp.
+      confirmedChannel: appointment.confirmedAt === null ? null : 'telegram',
+      cancelledAt: appointment.cancelledAt,
+      cancelledChannel: appointment.cancelledAt === null ? null : 'telegram',
       checkedInAt: appointment.checkedInAt,
       startedAt: appointment.startedAt,
       finishedAt: appointment.finishedAt,
@@ -412,6 +423,49 @@ const verificarOdontograma = async () => {
     'odontogram.tooth_finding_history',
     fingerprint({ total: world.findings.length }),
     fingerprint({ total: historial[0]?.total ?? 0 }),
+  );
+};
+
+// ── Periodontograma ───────────────────────────────────────────────────────────
+
+/**
+ * El periodontograma es un **documento JSON** (32 piezas), no una tabla por sitio:
+ * se compara el documento completo, con sus índices derivados y la clasificación
+ * firmada. La fecha y los instantes se proyectan como texto para que la huella no
+ * dependa de cómo `pg` devuelve una fecha.
+ */
+const verificarPeriodontograma = async () => {
+  const filas = await consultar(
+    'odontogram',
+    `select id, patient_id as "patientId", status, exam_date::text as "examDate",
+            teeth_data as "chart", risk_factors as "riskFactors", diagnosis, metrics,
+            notes, revision, schema_version as "schemaVersion", session_id as "sessionId",
+            to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt",
+            to_char(finalized_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "finalizedAt"
+       from periodontogram_exams
+      where id = any($1::uuid[])
+      order by exam_date, id`,
+    [ids.periodontogramas],
+  );
+
+  const esperado = [...world.periodontalExams].sort((left, right) =>
+    left.examDate === right.examDate
+      ? left.id.localeCompare(right.id)
+      : left.examDate.localeCompare(right.examDate),
+  );
+  comparar(
+    'odontogram.periodontogram_exams',
+    fingerprint(esperado),
+    fingerprint(filas),
+    `${String(filas.length)} de ${String(esperado.length)} periodontogramas`,
+  );
+
+  const conDiagnostico = esperado.filter((exam) => exam.diagnosis !== null).length;
+  const filasConDiagnostico = filas.filter((fila) => fila.diagnosis !== null).length;
+  comparar(
+    'odontogram.periodontogram_diagnosis',
+    fingerprint({ conDiagnostico }),
+    fingerprint({ conDiagnostico: filasConDiagnostico }),
   );
 };
 
@@ -660,6 +714,8 @@ const verificarFacturacion = async () => {
       ...fila,
       tenderedAmount: Number(fila.tenderedAmount),
       exchangeRateMicros: Number(fila.exchangeRateMicros),
+      historicalVesCentimos: Number(fila.historicalVesCentimos),
+      exchangeDiffVesCentimos: Number(fila.exchangeDiffVesCentimos),
       igtfAmountVesCentimos: Number(fila.igtfAmountVesCentimos),
     }),
   );
@@ -708,6 +764,8 @@ const verificarFacturacion = async () => {
       invoiceNumber: nota.invoiceNumber,
       invoiceTotalCentsUsd: nota.invoiceTotalCentsUsd,
       kind: nota.kind,
+      cancellationType: nota.cancellationType,
+      reversedExchangeDiffVesCentimos: nota.reversedExchangeDiffVesCentimos,
       reason: nota.reason,
       totalCentsUsd: nota.totalCentsUsd,
       exchangeRateMicros: nota.exchangeRateMicros,
@@ -722,6 +780,7 @@ const verificarFacturacion = async () => {
       ...fila,
       totalVesCentimos: Number(fila.totalVesCentimos),
       exchangeRateMicros: Number(fila.exchangeRateMicros),
+      reversedExchangeDiffVesCentimos: Number(fila.reversedExchangeDiffVesCentimos),
     }),
   );
   comparar(
@@ -885,6 +944,7 @@ const main = async () => {
   await verificarAgenda();
   await verificarClinica();
   await verificarOdontograma();
+  await verificarPeriodontograma();
   await verificarFacturacion();
 
   if (conProyeccion) {

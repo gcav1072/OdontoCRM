@@ -1,6 +1,6 @@
 {
   "name": "@odontocrm/patients",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "private": true,
   "description": "Pacientes: identificación, datos de contacto, representante, archivos y búsqueda",
   "type": "module",
@@ -13,12 +13,12 @@
   },
   "dependencies": {
     "@fastify/multipart": "^9.4.0",
-    "@odontocrm/contracts": "^1.1.0",
-    "@odontocrm/db": "^1.1.0",
-    "@odontocrm/events": "^1.1.0",
-    "@odontocrm/kernel": "^1.1.0",
-    "@odontocrm/storage": "^1.1.0",
-    "@odontocrm/testing": "^1.1.0",
+    "@odontocrm/contracts": "^1.2.2",
+    "@odontocrm/db": "^1.2.2",
+    "@odontocrm/events": "^1.2.2",
+    "@odontocrm/kernel": "^1.2.2",
+    "@odontocrm/storage": "^1.2.2",
+    "@odontocrm/testing": "^1.2.2",
     "fastify": "^5.12.7"
   }
 }

@@ -91,6 +91,39 @@ export const SESSION_PROCEDURE_OPTIONS = SESSION_PROCEDURES;
 export const SESSION_MATERIAL_OPTIONS = SESSION_MATERIALS;
 export const SESSION_STATES = CLINICAL_STATES;
 
+/** Una opción del selector de procedimientos: el catálogo clínico o un servicio del arancel. */
+export interface SessionProcedureOption {
+  code: string;
+  label: string;
+}
+
+/**
+ * Las opciones del selector de la sesión.
+ *
+ * Parte de los 28 procedimientos del catálogo clínico y les **superpone el nombre
+ * que la clínica puso en el arancel** (si lo cambió), y añade los servicios que se
+ * dieron de alta desde Caja. Los bienes no entran: en una sesión se marca lo que se
+ * hizo, no lo que se vendió.
+ */
+export const sessionProcedureOptions = (
+  servicios: readonly { code: string; name: string }[],
+  options: { catalogoCompleto?: boolean } = {},
+): SessionProcedureOption[] => {
+  const nombres = new Map(servicios.map((servicio) => [servicio.code, servicio.name]));
+  const activos = new Set(nombres.keys());
+  const base = SESSION_PROCEDURES.filter(
+    (procedimiento) => options.catalogoCompleto !== true || activos.has(procedimiento.code),
+  ).map((procedimiento) => ({
+    code: procedimiento.code as string,
+    label: nombres.get(procedimiento.code) ?? procedimiento.label,
+  }));
+  const conocidos = new Set(base.map((opcion) => opcion.code));
+  const propios = servicios
+    .filter((servicio) => !conocidos.has(servicio.code))
+    .map((servicio) => ({ code: servicio.code, label: servicio.name }));
+  return [...base, ...propios];
+};
+
 /** Sesión recién abierta: el estado inicial del formulario. */
 export const emptySessionDraft = (): ClinicalSessionContent => emptyClinicalSessionContent();
 
@@ -109,8 +142,12 @@ export const sessionProcedureLine = sessionProcedureText;
 export const sessionMaterialLine = sessionMaterialText;
 
 /** Un procedimiento vacío: catálogo, sin pieza y sin caras. */
-export const emptyProcedure = (): SessionProcedure => ({
-  code: 'consulta_evaluacion',
+export const emptyProcedure = (
+  code: string = 'consulta_evaluacion',
+  label: string | null = null,
+): SessionProcedure => ({
+  code,
+  label,
   detalle: null,
   toothNumber: null,
   surfaces: [],

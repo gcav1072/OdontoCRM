@@ -7,7 +7,7 @@ import {
 } from '@odontocrm/kernel';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -124,11 +124,11 @@ describe('rutas del emisor', () => {
 
     expect(rutas.configDir).toBe('/home/proveedor/.config/odontocrm/licencias');
     expect(rutas.dataDir).toBe('/home/proveedor/.local/share/odontocrm/licencias');
-    expect(rutas.privada).toBe(join(rutas.configDir, NOMBRE_PRIVADA));
-    expect(rutas.publica).toBe(join(rutas.configDir, NOMBRE_PUBLICA));
-    expect(rutas.botEnv).toBe(join(rutas.configDir, NOMBRE_BOT_ENV));
-    expect(rutas.registro).toBe(join(rutas.dataDir, NOMBRE_REGISTRO));
-    expect(rutas.emitidas).toBe(join(rutas.dataDir, NOMBRE_EMITIDAS));
+    expect(rutas.privada).toBe(posix.join(rutas.configDir, NOMBRE_PRIVADA));
+    expect(rutas.publica).toBe(posix.join(rutas.configDir, NOMBRE_PUBLICA));
+    expect(rutas.botEnv).toBe(posix.join(rutas.configDir, NOMBRE_BOT_ENV));
+    expect(rutas.registro).toBe(posix.join(rutas.dataDir, NOMBRE_REGISTRO));
+    expect(rutas.emitidas).toBe(posix.join(rutas.dataDir, NOMBRE_EMITIDAS));
     expect(rutas.publicaDelRepo.endsWith(join('assets', 'licencias', NOMBRE_PUBLICA))).toBe(true);
   });
 

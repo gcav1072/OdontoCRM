@@ -74,6 +74,8 @@ interface ItemRow {
 
 interface LineInput {
   code: string;
+  /** Nombre del procedimiento de la sesión (servicio del arancel o `otros`). */
+  label?: string | null;
   detail?: string | null;
   toothNumber?: number | null;
   surfaces?: readonly string[];
@@ -108,12 +110,14 @@ const buildItems = async (db: BillingDb, lines: readonly LineInput[]): Promise<I
     const surfaces = line.surfaces ?? [];
     /**
      * `otros` es un cajón, no un servicio: lo que se hizo es el detalle que escribió el odontólogo
-     * («Sellado de fosas profundo»), y eso es lo que tiene que decir la factura.
+     * («Sellado de fosas profundo»), y eso es lo que tiene que decir la factura. En los servicios
+     * añadidos al arancel, el nombre de la sesión manda sobre el catálogo actual: la partida copia
+     * lo que se hizo ese día.
      */
     const porDefecto =
       line.code === 'otros' && line.detail != null && line.detail.trim() !== ''
         ? line.detail
-        : (delCatalogo?.name ?? 'Procedimiento');
+        : (line.label ?? delCatalogo?.name ?? 'Procedimiento');
 
     return {
       catalogId: delCatalogo?.id ?? null,
@@ -145,6 +149,7 @@ export interface SessionClosedInput {
   patientId: string;
   procedures: readonly {
     code: string;
+    label?: string | null;
     detail: string | null;
     toothNumber: number | null;
     surfaces: readonly string[];
@@ -438,21 +443,6 @@ export const replaceDraftItems = async (
     return totales;
   });
 };
-
-/** El catálogo activo, para que la caja pueda añadir un bien a la factura. */
-export const listCatalog = async (db: BillingDb) =>
-  db
-    .select({
-      id: treatmentCatalog.id,
-      code: treatmentCatalog.code,
-      name: treatmentCatalog.name,
-      kind: treatmentCatalog.kind,
-      priceCentsUsd: treatmentCatalog.priceCentsUsd,
-      taxCategory: treatmentCatalog.taxCategory,
-    })
-    .from(treatmentCatalog)
-    .where(eq(treatmentCatalog.isActive, true))
-    .orderBy(asc(treatmentCatalog.code));
 
 /**
  * El borrador, para la caja: si ya es un documento, esta ruta no lo alcanza (un documento emitido no

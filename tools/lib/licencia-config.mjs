@@ -28,11 +28,17 @@
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Raíz del repositorio, calculada desde este archivo (sirve en cualquier cwd). */
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/**
+ * Las rutas del emisor siguen la plataforma **simulada** (la prueba corre en Windows
+ * un caso de Linux): `join` nativo produciría `\home\...` al simular Linux.
+ */
+const pathDe = (plataforma) => (plataforma === 'win32' ? win32 : posix);
 
 export const NOMBRE_PRIVADA = 'licencia-privada.pem';
 export const NOMBRE_PUBLICA = 'licencia-publica.pem';
@@ -52,10 +58,15 @@ export const configDirPorDefecto = ({
   entorno = process.env,
   home = homedir(),
 } = {}) => {
+  const path = pathDe(plataforma);
   if (plataforma === 'win32') {
-    return join(entorno.APPDATA ?? join(home, 'AppData', 'Roaming'), 'odontocrm', 'licencias');
+    return path.join(
+      entorno.APPDATA ?? path.join(home, 'AppData', 'Roaming'),
+      'odontocrm',
+      'licencias',
+    );
   }
-  return join(entorno.XDG_CONFIG_HOME ?? join(home, '.config'), 'odontocrm', 'licencias');
+  return path.join(entorno.XDG_CONFIG_HOME ?? path.join(home, '.config'), 'odontocrm', 'licencias');
 };
 
 /**
@@ -68,10 +79,19 @@ export const dataDirPorDefecto = ({
   entorno = process.env,
   home = homedir(),
 } = {}) => {
+  const path = pathDe(plataforma);
   if (plataforma === 'win32') {
-    return join(entorno.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'odontocrm', 'licencias');
+    return path.join(
+      entorno.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local'),
+      'odontocrm',
+      'licencias',
+    );
   }
-  return join(entorno.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'odontocrm', 'licencias');
+  return path.join(
+    entorno.XDG_DATA_HOME ?? path.join(home, '.local', 'share'),
+    'odontocrm',
+    'licencias',
+  );
 };
 
 /**
@@ -94,15 +114,16 @@ export const rutasDeLicencias = ({
   const publicaDelRepo =
     entorno.ODONTOCRM_LICENCIAS_PUBLICA_DESTINO ??
     join(ROOT, 'assets', 'licencias', NOMBRE_PUBLICA);
+  const path = pathDe(plataforma);
 
   return {
     configDir,
     dataDir,
-    privada: join(configDir, NOMBRE_PRIVADA),
-    publica: join(configDir, NOMBRE_PUBLICA),
-    botEnv: join(configDir, NOMBRE_BOT_ENV),
-    registro: join(dataDir, NOMBRE_REGISTRO),
-    emitidas: join(dataDir, NOMBRE_EMITIDAS),
+    privada: path.join(configDir, NOMBRE_PRIVADA),
+    publica: path.join(configDir, NOMBRE_PUBLICA),
+    botEnv: path.join(configDir, NOMBRE_BOT_ENV),
+    registro: path.join(dataDir, NOMBRE_REGISTRO),
+    emitidas: path.join(dataDir, NOMBRE_EMITIDAS),
     publicaDelRepo,
   };
 };

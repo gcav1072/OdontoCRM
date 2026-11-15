@@ -6,6 +6,8 @@ import {
   dentitionOfTooth,
   domainAuditPayloadSchema,
   patientAuditPayloadSchema,
+  periodontalChartSchema,
+  PERIODONTAL_TEETH,
   TOOTH_SURFACES,
   type ClinicalSectionKey,
 } from '@odontocrm/contracts';
@@ -350,6 +352,40 @@ describe('récipes y odontogramas', () => {
   });
 });
 
+describe('periodontogramas', () => {
+  it('los perfiles periodontales y crónicos tienen exámenes finalizados con la boca completa', () => {
+    const world = mundo();
+    expect(world.periodontalExams.length).toBeGreaterThan(0);
+
+    for (const exam of world.periodontalExams) {
+      const paciente = world.patients.find((patient) => patient.id === exam.patientId);
+      const sesion = world.sessions.find((session) => session.id === exam.sessionId);
+      expect(paciente).toBeDefined();
+      expect(['periodontal', 'diabetes', 'edentulo_parcial']).toContain(paciente?.profile);
+      expect(sesion?.patientId).toBe(exam.patientId);
+      expect(sesion?.closedAt).toBeDefined();
+
+      expect(exam.status).toBe('finalizado');
+      expect(exam.schemaVersion).toBe(1);
+      expect(exam.revision).toBeGreaterThan(0);
+      expect(exam.chart).toHaveLength(PERIODONTAL_TEETH.length);
+      expect(() => periodontalChartSchema.parse(exam.chart)).not.toThrow();
+      expect(exam.metrics.sitesProbed).toBeGreaterThan(0);
+      expect(exam.diagnosis).not.toBeNull();
+      expect(exam.diagnosis?.stage).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('al menos un paciente tiene dos exámenes para que la comparación tenga historia', () => {
+    const world = mundo();
+    const porPaciente = new Map<string, number>();
+    for (const exam of world.periodontalExams) {
+      porPaciente.set(exam.patientId, (porPaciente.get(exam.patientId) ?? 0) + 1);
+    }
+    expect([...porPaciente.values()].some((total) => total >= 2)).toBe(true);
+  });
+});
+
 describe('eventos', () => {
   const events = buildTestWorldEvents(mundo());
 
@@ -441,6 +477,7 @@ describe('eventos', () => {
       expect(bloque?.procedures).toEqual(
         sesion?.content.procedimientos.map((procedimiento) => ({
           code: procedimiento.code,
+          label: procedimiento.label ?? null,
           detail: procedimiento.detalle,
           toothNumber: procedimiento.toothNumber,
           surfaces: procedimiento.surfaces,
@@ -462,6 +499,24 @@ describe('eventos', () => {
           (event) => event.topic === 'clinical.session.closed' && event.aggregateId === session.id,
         ),
       ).toBe(true);
+    }
+  });
+
+  it('cada periodontograma finalizado publica su evento de cierre con la auditoría', () => {
+    const world = mundo();
+    const eventos = buildTestWorldEvents(world);
+
+    for (const exam of world.periodontalExams) {
+      const evento = eventos.find(
+        (candidate) =>
+          candidate.topic === 'odontogram.periodontogram.finalized' &&
+          candidate.aggregateId === exam.id,
+      );
+      expect(evento).toBeDefined();
+      expect(evento?.payload['entityType']).toBe('periodontogram');
+      expect(evento?.payload['action']).toBe('periodontogram_finalized');
+      expect(evento?.payload['examId']).toBe(exam.id);
+      expect(evento?.payload['metrics']).toEqual(exam.metrics);
     }
   });
 });

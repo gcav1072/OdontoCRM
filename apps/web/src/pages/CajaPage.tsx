@@ -19,6 +19,7 @@ import { Plus, Receipt, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { AnularCobroDialog, AnularFacturaDialog } from '../components/caja/AnularDialog';
+import { CatalogoPanel } from '../components/caja/CatalogoPanel';
 import { CobroDialog } from '../components/caja/CobroDialog';
 import { DocumentoDetalle } from '../components/caja/DocumentoDetalle';
 import { LibrosFiscalesPanel } from '../components/caja/LibrosFiscalesPanel';
@@ -57,7 +58,7 @@ import { useAuth } from '../providers/AuthProvider';
 const ESTADOS = ['borrador', 'emitida', 'parcial', 'pagada', 'anulada'] as const;
 const POR_PAGINA = 20;
 
-type Vista = 'pendientes' | 'historial' | 'libros';
+type Vista = 'pendientes' | 'historial' | 'libros' | 'catalogo';
 type DialogoAbierto =
   | { tipo: 'emitir'; id: string }
   | { tipo: 'anular'; id: string; numberLabel: string | null }
@@ -188,7 +189,7 @@ export const CajaPage = () => {
   };
 
   const anadirDelCatalogo = (code: string): void => {
-    const item = catalogo.data?.items.find((entrada) => entrada.code === code);
+    const item = catalogo.data?.items.find((entrada) => entrada.code === code && entrada.isActive);
     if (item === undefined) return;
     setLineas((actuales) => [
       ...actuales,
@@ -287,10 +288,23 @@ export const CajaPage = () => {
         >
           {t('caja.vista.libros')}
         </Button>
+        <Button
+          type="button"
+          variant={vista === 'catalogo' ? 'primary' : 'secondary'}
+          aria-pressed={vista === 'catalogo'}
+          onClick={() => {
+            setVista('catalogo');
+            setAbierto(null);
+          }}
+        >
+          {t('caja.vista.catalogo')}
+        </Button>
       </div>
 
       {vista === 'libros' ? (
         <LibrosFiscalesPanel onDone={exito} onError={error} />
+      ) : vista === 'catalogo' ? (
+        <CatalogoPanel puedeEscribir={puedeEscribir} onDone={exito} onError={error} />
       ) : (
         <div className="grid gap-6 @6xl:grid-cols-[22rem_minmax(0,1fr)]">
           <div className="space-y-4">
@@ -673,11 +687,13 @@ export const CajaPage = () => {
                           }}
                         >
                           <option value="">{t('caja.elegir')}</option>
-                          {(catalogo.data?.items ?? []).map((item) => (
-                            <option key={item.id} value={item.code}>
-                              {item.name} · {formatUsd(item.priceCentsUsd)}
-                            </option>
-                          ))}
+                          {(catalogo.data?.items ?? [])
+                            .filter((item) => item.isActive)
+                            .map((item) => (
+                              <option key={item.id} value={item.code}>
+                                {item.name} · {formatUsd(item.priceCentsUsd)}
+                              </option>
+                            ))}
                         </Select>
                       </label>
                       <Button type="button" variant="secondary" onClick={anadirManual}>

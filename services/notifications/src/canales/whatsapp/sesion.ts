@@ -553,7 +553,7 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
         auth: auth.state as AuthenticationState,
         logger,
         version,
-        browser: ['OdontoCRM', 'Chrome', '1.1.0'],
+        browser: ['OdontoCRM', 'Chrome', '1.2.2'],
         printQRInTerminal: false,
         markOnlineOnConnect: false,
         syncFullHistory: false,

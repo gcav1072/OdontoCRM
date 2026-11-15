@@ -1,6 +1,6 @@
 {
   "name": "@odontocrm/kernel",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "private": true,
   "description": "Núcleo común de los servicios: configuración validada, logger, errores RFC 7807 y endpoints de salud",
   "type": "module",
@@ -19,7 +19,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@odontocrm/contracts": "^1.1.0",
+    "@odontocrm/contracts": "^1.2.2",
     "fastify": "^5.12.7",
     "jose": "^6.2.14",
     "pino": "^10.4.0",

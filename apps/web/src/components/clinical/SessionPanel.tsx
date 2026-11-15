@@ -36,10 +36,11 @@ import { apiErrorMessage } from '../../lib/api';
 import {
   emptySessionDraft,
   sessionNumberLabel,
+  sessionProcedureOptions,
   sessionSaveLabel,
   type SessionSaveState,
 } from '../../lib/clinical-session';
-import { clinicalApi, appointmentsApi } from '../../lib/endpoints';
+import { clinicalApi, appointmentsApi, billingApi } from '../../lib/endpoints';
 import { formatDate } from '../../lib/format';
 import { APPOINTMENT_STATUS_LABELS, t } from '../../lib/i18n';
 import { formatDateOnly, shiftDate, todayInClinic } from '../../lib/scheduling';
@@ -171,6 +172,31 @@ export const SessionPanel = ({
   const ultimoEnviado = useRef<string>('');
 
   const sessionId = openSession?.id ?? null;
+
+  /**
+   * El arancel de la clínica, solo para el selector de procedimientos: los servicios
+   * activos (los bienes no se marcan en una sesión). Si facturación no responde, el
+   * formulario sigue con los 28 del catálogo clínico; nunca bloquea la consulta.
+   */
+  const catalogoQuery = useQuery({
+    queryKey: ['billing', 'catalog'],
+    queryFn: ({ signal }) => billingApi.catalog(signal),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const procedureOptions = useMemo(
+    () =>
+      sessionProcedureOptions(
+        (catalogoQuery.data?.items ?? [])
+          .filter((item) => item.isActive && item.kind === 'servicio')
+          .map((item) => ({ code: item.code, name: item.name })),
+        // Con el catálogo cargado, un servicio dado de baja tampoco se ofrece en la
+        // sesión; si facturación no responde (`isSuccess` falso), quedan los 28 del contrato.
+        { catalogoCompleto: catalogoQuery.isSuccess },
+      ),
+    [catalogoQuery.data, catalogoQuery.isSuccess],
+  );
+
   const sesionQuery = useQuery({
     queryKey: ['clinica', 'sesion', sessionId],
     queryFn: ({ signal }) => clinicalApi.getSession(sessionId ?? '', signal),
@@ -681,6 +707,7 @@ export const SessionPanel = ({
           <SessionForm
             content={contenido}
             disabled={!canWrite}
+            procedureOptions={procedureOptions}
             onChange={(siguiente) => {
               setContenido(siguiente);
               setGuardado('pendiente');

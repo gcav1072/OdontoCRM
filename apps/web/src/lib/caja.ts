@@ -12,12 +12,16 @@ import {
   usdCentsFromVes,
   vesCentimosFromUsd,
   type BillingDraftItem,
+  type CatalogKind,
+  type CreateBillingCatalogItemInput,
   type DraftItemInput,
   type ImputationPolicy,
   type InvoiceTotals,
   type PaymentMethodCode,
   type TaxCategory,
   type ToothSurface,
+  type BillingCatalogItem,
+  type UpdateBillingCatalogItemInput,
 } from '@odontocrm/contracts';
 
 /**
@@ -472,3 +476,75 @@ export const igtfPrevisto = (input: {
     motivo: decision.reason,
   };
 };
+
+/* ── El catálogo del arancel (productos y servicios) ──────────────────────── */
+
+/**
+ * Una fila del catálogo **tal como se edita**: el precio va en texto (como se
+ * teclea en el mostrador) y el resto son los campos que el panel deja tocar.
+ * El código y el tipo no se editan después del alta: son la identidad que
+ * copiaron las partidas y los eventos clínicos.
+ */
+export interface EditableCatalogItem {
+  id: string;
+  code: string;
+  name: string;
+  kind: CatalogKind;
+  priceText: string;
+  taxCategory: TaxCategory;
+  isActive: boolean;
+}
+
+export const toEditableCatalogItem = (item: BillingCatalogItem): EditableCatalogItem => ({
+  id: item.id,
+  code: item.code,
+  name: item.name,
+  kind: item.kind,
+  // El 0 se escribe «0,00» a propósito: el usuario tiene que ver que está sin precio.
+  priceText: formatUsd(item.priceCentsUsd),
+  taxCategory: item.taxCategory,
+  isActive: item.isActive,
+});
+
+/** ¿Se puede guardar la fila? Nombre legible y precio que se entienda. */
+export const catalogItemIsValid = (item: EditableCatalogItem): boolean =>
+  item.name.trim().length >= 3 && parseUsdToCents(item.priceText) !== null;
+
+/**
+ * Los campos que **cambiaron** respecto de lo guardado, listos para el `PATCH`
+ * parcial. `null` = no hay nada que mandar (o el precio no se entiende).
+ */
+export const catalogItemChanges = (
+  item: EditableCatalogItem,
+  original: BillingCatalogItem,
+): UpdateBillingCatalogItemInput | null => {
+  if (!catalogItemIsValid(item)) return null;
+  const priceCentsUsd = parseUsdToCents(item.priceText);
+  if (priceCentsUsd === null) return null;
+
+  const cambios: UpdateBillingCatalogItemInput = {};
+  if (item.name.trim() !== original.name) cambios.name = item.name.trim();
+  if (priceCentsUsd !== original.priceCentsUsd) cambios.priceCentsUsd = priceCentsUsd;
+  if (item.taxCategory !== original.taxCategory) cambios.taxCategory = item.taxCategory;
+  if (item.isActive !== original.isActive) cambios.isActive = item.isActive;
+  return Object.keys(cambios).length === 0 ? null : cambios;
+};
+
+/**
+ * El alta del panel. Los **servicios** nacen exentos y con precio 0 si no se
+ * escribe (la clínica pone su arancel); los **productos** nacen gravados al 16 %,
+ * que es el caso normal de un bien. La categoría la puede cambiar el usuario.
+ */
+export const nuevoCatalogItem = (
+  nombre: string,
+  codigo: string,
+  tipo: CatalogKind,
+  precioTexto: string,
+  iva: TaxCategory = tipo === 'servicio' ? 'exento' : 'general',
+): CreateBillingCatalogItemInput => ({
+  code: codigo.trim().toLowerCase(),
+  name: nombre.trim(),
+  kind: tipo,
+  priceCentsUsd: parseUsdToCents(precioTexto) ?? 0,
+  taxCategory: tipo === 'servicio' ? 'exento' : iva,
+});

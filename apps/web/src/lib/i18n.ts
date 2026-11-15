@@ -1184,6 +1184,54 @@ const DICCIONARIO = {
   'caja.vista.pendientes': 'Pendientes',
   'caja.vista.historial': 'Historial',
   'caja.vista.libros': 'Libros fiscales',
+  'caja.vista.catalogo': 'Productos y servicios',
+
+  // --- Catálogo del arancel (productos y servicios) -------------------------
+  'caja.catalogo.titulo': 'Catálogo de productos y servicios',
+  'caja.catalogo.descripcion':
+    'Ajusta el nombre, el precio en dólares y el IVA de lo que se cobra en caja. Los servicios del catálogo clínico vienen con precio 0 para que pongas el tuyo.',
+  'caja.catalogo.servicios': 'Servicios',
+  'caja.catalogo.bienes': 'Productos',
+  'caja.catalogo.vacio': 'No hay productos ni servicios en el arancel',
+  'caja.catalogo.vacioTexto':
+    'Agrega un producto o un servicio para poder facturarlo desde la caja.',
+  'caja.catalogo.agregar': 'Agregar producto o servicio',
+  'caja.catalogo.mostrarInactivos': 'Mostrar los dados de baja',
+  'caja.catalogo.codigo': 'Código',
+  'caja.catalogo.codigoAyuda':
+    'Identificador estable: minúsculas, números y _ (no se edita después)',
+  'caja.catalogo.nombre': 'Nombre',
+  'caja.catalogo.tipo': 'Tipo',
+  'caja.catalogo.tipo.servicio': 'Servicio',
+  'caja.catalogo.tipo.bien': 'Producto',
+  'caja.catalogo.precio': 'Precio (US$)',
+  'caja.catalogo.iva': 'IVA',
+  'caja.catalogo.iva.exento': 'Exento',
+  'caja.catalogo.iva.general': 'Gravado 16 %',
+  'caja.catalogo.estado': 'Estado',
+  'caja.catalogo.activo': 'Activo',
+  'caja.catalogo.inactivo': 'Dado de baja',
+  'caja.catalogo.guardar': 'Guardar',
+  'caja.catalogo.guardado': 'Producto o servicio guardado',
+  'caja.catalogo.creado': 'Producto o servicio agregado',
+  'caja.catalogo.eliminar': 'Eliminar',
+  'caja.catalogo.eliminarTitulo': 'Eliminar «{nombre}»',
+  'caja.catalogo.eliminarTexto':
+    'Dejará de ofrecerse en la caja. Las facturas ya emitidas y su historia no cambian.',
+  'caja.catalogo.eliminado': 'Producto o servicio dado de baja',
+  'caja.catalogo.reactivar': 'Reactivar',
+  'caja.catalogo.reactivado': 'Producto o servicio reactivado',
+  'caja.catalogo.invalido': 'Revisa el nombre y el precio antes de guardar',
+  'caja.catalogo.precioInvalido': 'Escribe un precio en dólares válido (0 para dejarlo sin precio)',
+  'caja.catalogo.nombreInvalido': 'El nombre necesita al menos 3 caracteres',
+  'caja.catalogo.codigoInvalido':
+    'El código va en minúsculas: empieza por una letra y sigue con letras, números o _',
+  'caja.catalogo.soloServicioExento':
+    'Los servicios son exentos de IVA; para vender un producto gravado elige «Producto».',
+  'caja.catalogo.nuevoTitulo': 'Agregar al arancel',
+  'caja.catalogo.nuevoTexto':
+    'El precio puede quedar en 0: se completa aquí o al cobrar en el mostrador.',
+  'caja.catalogo.crear': 'Agregar',
 
   // Los libros fiscales: el período, el resumen y las descargas
   'caja.libros.titulo': 'Libros fiscales',

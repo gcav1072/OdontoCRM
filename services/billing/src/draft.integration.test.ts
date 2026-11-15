@@ -3,7 +3,8 @@ import { MANUAL_LINE_CODE } from '@odontocrm/contracts';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { getDraft, listCatalog, listDrafts, replaceDraftItems } from './billing/invoice-service.js';
+import { listCatalog } from './billing/catalog-service.js';
+import { getDraft, listDrafts, replaceDraftItems } from './billing/invoice-service.js';
 import { loadBillingConfig } from './config.js';
 import { handleDomainEvents } from './consumer.js';
 import { createBillingDatabase } from './db/client.js';
@@ -71,7 +72,13 @@ const eventoDeCierre = (eventId: string): DomainEvent =>
             toothNumber: 26,
             surfaces: ['occlusal', 'mesial'],
           },
-          { code: 'profilaxis', detail: null, toothNumber: null, surfaces: [] },
+          {
+            code: 'profilaxis',
+            label: 'Limpieza con ultrasonido',
+            detail: null,
+            toothNumber: null,
+            surfaces: [],
+          },
         ],
       },
     },
@@ -160,6 +167,11 @@ describeWithDatabase('la caja: del cierre de la sesión al borrador', () => {
     expect(obturacion?.needsPricing).toBe(true);
     expect(detalle.needsPricing).toBe(true);
     expect(detalle.totalCentsUsd).toBe(0);
+
+    // El nombre que viajó con la sesión manda: la partida dice lo que se hizo, aunque
+    // el arancel se renombre después o el servicio no esté en el catálogo.
+    const profilaxis = detalle.items.find((item) => item.code === 'profilaxis');
+    expect(profilaxis?.description).toBe('Limpieza con ultrasonido');
 
     // Y el borrador aparece en la cola de la caja.
     const pendientes = await listDrafts(handle.db);

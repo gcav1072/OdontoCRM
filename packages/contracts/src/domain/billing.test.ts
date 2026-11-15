@@ -11,7 +11,9 @@ import {
   billingSettingsSchema,
   bsPaymentBreakdown,
   canTransitionInvoice,
+  catalogCodeFromName,
   collectPaymentSchema,
+  createBillingCatalogItemSchema,
   divisasPaymentBreakdown,
   divideHalfUp,
   findPaymentMethod,
@@ -37,6 +39,7 @@ import {
   rateToMicros,
   resolveIgtfRule,
   taxCategoryLetter,
+  updateBillingCatalogItemSchema,
   updateBillingSettingsSchema,
   usdCentsFromVes,
   vesCentimosFromUsd,
@@ -741,5 +744,76 @@ describe('los campos nuevos del contrato (ADR 0069)', () => {
       billingInvoiceListQuerySchema.parse({ status: 'pagada', from: '2026-10-01' }),
     ).toMatchObject({ status: 'pagada', from: '2026-10-01' });
     expect(billingInvoiceListQuerySchema.safeParse({ status: 'cobrada' }).success).toBe(false);
+  });
+});
+
+describe('catálogo del arancel (productos y servicios)', () => {
+  it('el código se deriva del nombre sin acentos ni signos, y es estable', () => {
+    expect(catalogCodeFromName('Ortodoncia brackets')).toBe('ortodoncia_brackets');
+    expect(catalogCodeFromName('  Sellante de fosas y fisuras  ')).toBe(
+      'sellante_de_fosas_y_fisuras',
+    );
+    expect(catalogCodeFromName('Aplicación de flúor')).toBe('aplicacion_de_fluor');
+    expect(catalogCodeFromName('123')).toBe('item_123');
+    expect(catalogCodeFromName('ª')).toBe('item_nuevo');
+  });
+
+  it('el alta nace sin precio y con la categoría fiscal coherente con el tipo', () => {
+    const servicio = createBillingCatalogItemSchema.parse({
+      code: 'ortodoncia',
+      name: 'Ortodoncia',
+      kind: 'servicio',
+    });
+    expect(servicio).toMatchObject({
+      code: 'ortodoncia',
+      kind: 'servicio',
+      priceCentsUsd: 0,
+      taxCategory: 'exento',
+    });
+
+    // Un servicio odontológico no se puede crear gravado (Art. 19.6).
+    expect(
+      createBillingCatalogItemSchema.safeParse({
+        code: 'ortodoncia',
+        name: 'Ortodoncia',
+        kind: 'servicio',
+        taxCategory: 'general',
+      }).success,
+    ).toBe(false);
+
+    // Un bien sí, y puede nacer gravado.
+    expect(
+      createBillingCatalogItemSchema.parse({
+        code: 'cepillo',
+        name: 'Cepillo dental',
+        kind: 'bien',
+        priceCentsUsd: 300,
+        taxCategory: 'general',
+      }),
+    ).toMatchObject({ kind: 'bien', priceCentsUsd: 300, taxCategory: 'general' });
+  });
+
+  it('rechaza códigos reservados, con mayúsculas o demasiado cortos', () => {
+    for (const code of ['manual', 'Manual', 'a', 'con guion', 'acentuado_á', '1empieza']) {
+      expect(
+        createBillingCatalogItemSchema.safeParse({
+          code,
+          name: 'Producto de prueba',
+          kind: 'bien',
+        }).success,
+        code,
+      ).toBe(false);
+    }
+  });
+
+  it('la edición es parcial y no deja cambiar la identidad (código ni tipo)', () => {
+    expect(updateBillingCatalogItemSchema.parse({ priceCentsUsd: 1_250 })).toEqual({
+      priceCentsUsd: 1_250,
+    });
+    expect(updateBillingCatalogItemSchema.safeParse({}).success).toBe(false);
+    expect(updateBillingCatalogItemSchema.safeParse({ code: 'otro' }).success).toBe(false);
+    expect(updateBillingCatalogItemSchema.safeParse({ kind: 'bien' }).success).toBe(false);
+    expect(updateBillingCatalogItemSchema.safeParse({ priceCentsUsd: -1 }).success).toBe(false);
+    expect(updateBillingCatalogItemSchema.parse({ isActive: false })).toEqual({ isActive: false });
   });
 });

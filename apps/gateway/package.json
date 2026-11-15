@@ -1,6 +1,6 @@
 {
   "name": "@odontocrm/gateway",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "private": true,
   "description": "API Gateway: punto único de entrada, proxy por recurso, verificación de tokens y límite de peticiones",
   "type": "module",
@@ -13,8 +13,8 @@
     "@fastify/cors": "^11.3.1",
     "@fastify/http-proxy": "^11.6.5",
     "@fastify/rate-limit": "^11.2.1",
-    "@odontocrm/contracts": "^1.1.0",
-    "@odontocrm/kernel": "^1.1.0",
+    "@odontocrm/contracts": "^1.2.2",
+    "@odontocrm/kernel": "^1.2.2",
     "fastify": "^5.12.7"
   }
 }

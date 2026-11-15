@@ -25,6 +25,7 @@ const sessionClosedPayloadSchema = z.object({
       .array(
         z.object({
           code: z.string().min(1),
+          label: z.string().max(120).nullish(),
           detail: z.string().nullish(),
           toothNumber: z.number().int().nullish(),
           surfaces: z.array(z.string()).nullish(),
@@ -83,6 +84,7 @@ export const handleDomainEvents = async (
     const procedures =
       sesion.procedures?.map((procedimiento) => ({
         code: procedimiento.code,
+        label: procedimiento.label ?? null,
         detail: procedimiento.detail ?? null,
         toothNumber: procedimiento.toothNumber ?? null,
         surfaces: procedimiento.surfaces ?? [],
@@ -90,6 +92,7 @@ export const handleDomainEvents = async (
       // Un evento anterior al cambio de contrato: sin pieza ni caras, pero la partida existe.
       (sesion.procedureCodes ?? []).map((code) => ({
         code,
+        label: null,
         detail: null,
         toothNumber: null,
         surfaces: [],

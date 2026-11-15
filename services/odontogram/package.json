@@ -1,6 +1,6 @@
 {
   "name": "@odontocrm/odontogram",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "private": true,
   "description": "Odontograma FDI: captura por excepción, histórico de hallazgos y eventos",
   "type": "module",
@@ -11,10 +11,10 @@
     "db:migrate": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/db/migrate.js"
   },
   "dependencies": {
-    "@odontocrm/contracts": "^1.1.0",
-    "@odontocrm/db": "^1.1.0",
-    "@odontocrm/events": "^1.1.0",
-    "@odontocrm/kernel": "^1.1.0",
+    "@odontocrm/contracts": "^1.2.2",
+    "@odontocrm/db": "^1.2.2",
+    "@odontocrm/events": "^1.2.2",
+    "@odontocrm/kernel": "^1.2.2",
     "fastify": "^5.12.7"
   }
 }

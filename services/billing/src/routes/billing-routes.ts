@@ -1,8 +1,10 @@
 import {
   billingInvoiceListQuerySchema,
   collectPaymentSchema,
+  createBillingCatalogItemSchema,
   issueInvoiceSchema,
   replaceDraftItemsSchema,
+  updateBillingCatalogItemSchema,
   updateBillingSettingsSchema,
   voidInvoiceSchema,
   voidPaymentSchema,
@@ -11,6 +13,12 @@ import { parseOrThrow, requirePermission } from '@odontocrm/kernel';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import {
+  createCatalogItem,
+  deactivateCatalogItem,
+  listCatalog,
+  updateCatalogItem,
+} from '../billing/catalog-service.js';
 import { discardDraft, voidInvoice } from '../billing/credit-note-service.js';
 import { issueInvoice } from '../billing/issue-service.js';
 import {
@@ -24,7 +32,6 @@ import { getBillingSettings, updateBillingSettings } from '../billing/settings-s
 import {
   getDraft,
   getInvoice,
-  listCatalog,
   listDrafts,
   listInvoices,
   replaceDraftItems,
@@ -34,6 +41,7 @@ import type { BillingServices } from '../services.js';
 import { actorFrom } from '../shared/context.js';
 
 const invoiceParamsSchema = z.object({ id: z.uuid() });
+const catalogParamsSchema = z.object({ id: z.uuid() });
 
 /**
  * La caja (Fase 11, sesiÃ³n A). Rutas pÃºblicas bajo `/api/v1/billing` â€”el gateway reenvÃ­a sin recortar
@@ -209,8 +217,43 @@ export const registerBillingRoutes = (app: FastifyInstance, services: BillingSer
     kickOutbox?.();
     return resultado;
   });
-  /** El arancel: lo que la caja puede aÃ±adir a mano (un cepillo, un gel). */
+  /**
+   * El arancel completo: lo que la caja puede añadir a mano (un cepillo, un gel) y lo
+   * que administra el panel. Incluye las filas dadas de baja con `isActive: false`;
+   * la caja solo ofrece las activas y el panel las muestra para reactivarlas.
+   */
   app.get('/api/v1/billing/catalog', { preHandler: read }, async () => ({
-    items: await listCatalog(db),
+    items: await listCatalog(db, { includeInactive: true }),
   }));
+
+  /** Alta de un producto o servicio. El precio nace en 0 si no se manda. */
+  app.post('/api/v1/billing/catalog', { preHandler: write }, async (request, reply) => {
+    const input = parseOrThrow(createBillingCatalogItemSchema, request.body);
+    const item = await createCatalogItem(db, input, actorFrom(request));
+    kickOutbox?.();
+    // Sin `await`: `reply` es *thenable* y esperarlo antes de devolverlo interbloquea.
+    reply.code(201);
+    return item;
+  });
+
+  /** Cambio de nombre, precio, categoría fiscal o estado (reactivar incluido). */
+  app.patch('/api/v1/billing/catalog/:id', { preHandler: write }, async (request) => {
+    const { id } = parseOrThrow(catalogParamsSchema, request.params);
+    const input = parseOrThrow(updateBillingCatalogItemSchema, request.body);
+    const item = await updateCatalogItem(db, id, input, actorFrom(request));
+    kickOutbox?.();
+    return item;
+  });
+
+  /**
+   * **Eliminar** es dar de baja: la fila y su historia se conservan (las partidas
+   * emitidas copiaron el arancel) y deja de ofrecerse en la caja. Se puede reactivar
+   * con `PATCH { isActive: true }`.
+   */
+  app.delete('/api/v1/billing/catalog/:id', { preHandler: write }, async (request) => {
+    const { id } = parseOrThrow(catalogParamsSchema, request.params);
+    const item = await deactivateCatalogItem(db, id, actorFrom(request));
+    kickOutbox?.();
+    return item;
+  });
 };

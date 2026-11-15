@@ -865,11 +865,89 @@ export const billingCatalogItemSchema = z.object({
   kind: z.enum(CATALOG_KINDS),
   priceCentsUsd: z.number().int(),
   taxCategory: z.enum(TAX_CATEGORIES),
+  /** `false` = dado de baja: no se ofrece en la caja, pero la fila y su historia se conservan. */
+  isActive: z.boolean(),
 });
 
 export type BillingCatalogItem = z.infer<typeof billingCatalogItemSchema>;
 
 export const billingCatalogListSchema = z.object({ items: z.array(billingCatalogItemSchema) });
+
+/**
+ * El código del arancel es un identificador estable (lo copian las partidas y los
+ * eventos de la sesión): minúsculas, dígitos y guion bajo. `manual` está reservado
+ * para las partidas escritas a mano en la caja.
+ */
+export const CATALOG_CODE_PATTERN = /^[a-z][a-z0-9_]{1,59}$/;
+
+export const catalogItemCodeSchema = z
+  .string()
+  .trim()
+  .regex(
+    CATALOG_CODE_PATTERN,
+    'El código va en minúsculas: empieza por una letra y sigue con letras, números o _ (2 a 60)',
+  )
+  .refine(
+    (code) => code !== MANUAL_LINE_CODE,
+    '«manual» está reservado para las líneas escritas a mano',
+  );
+
+/** Un nombre legible convertido en código estable: «Ortodoncia brackets» → `ortodoncia_brackets`. */
+export const catalogCodeFromName = (name: string): string => {
+  const base = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+  if (base === '') return 'item_nuevo';
+  const conLetra = /^[a-z]/.test(base) ? base : `item_${base}`;
+  return conLetra.length >= 2 ? conLetra : 'item_nuevo';
+};
+
+/**
+ * Alta de un producto o servicio del arancel. El precio nace en 0 a propósito (el
+ * mostrador lo completa); un **servicio** odontológico es exento (Art. 19.6), así
+ * que no se puede crear gravado. Los bienes sí pueden ser exentos o gravados.
+ */
+export const createBillingCatalogItemSchema = z
+  .object({
+    code: catalogItemCodeSchema,
+    name: z.string().trim().min(3).max(120),
+    kind: z.enum(CATALOG_KINDS),
+    priceCentsUsd: z.number().int().min(0).max(100_000_000).default(0),
+    taxCategory: z.enum(TAX_CATEGORIES).default('exento'),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.kind === 'servicio' && value.taxCategory !== 'exento') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['taxCategory'],
+        message: 'Los servicios odontológicos son exentos de IVA (Art. 19.6)',
+      });
+    }
+  });
+
+export type CreateBillingCatalogItemInput = z.infer<typeof createBillingCatalogItemSchema>;
+
+/**
+ * Edición parcial: nombre, precio, categoría fiscal y estado. El **código y el tipo
+ * no cambian** —son la identidad que copiaron las partidas y los eventos—; para
+ * «eliminar» se da de baja (`isActive: false`) y deja de ofrecerse en la caja.
+ */
+export const updateBillingCatalogItemSchema = z
+  .object({
+    name: z.string().trim().min(3).max(120).optional(),
+    priceCentsUsd: z.number().int().min(0).max(100_000_000).optional(),
+    taxCategory: z.enum(TAX_CATEGORIES).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, 'Manda al menos un campo para cambiar');
+
+export type UpdateBillingCatalogItemInput = z.infer<typeof updateBillingCatalogItemSchema>;
 
 /* ── 10. La tasa del día (ADR 0046) ───────────────────────────────────────── */
 

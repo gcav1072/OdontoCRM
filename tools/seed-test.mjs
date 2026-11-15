@@ -126,6 +126,7 @@ const ids = {
   sesiones: world.sessions.map((session) => session.id),
   recipes: world.prescriptions.map((prescription) => prescription.id),
   odontogramas: world.findings.map((finding) => finding.odontogramId),
+  periodontogramas: world.periodontalExams.map((exam) => exam.id),
   cupos: world.capacities.map((capacity) => capacity.date),
   facturas: world.billing.invoices.map((invoice) => invoice.id),
   cobros: world.billing.invoices.flatMap((invoice) => invoice.payments.map((pago) => pago.id)),
@@ -144,6 +145,7 @@ const ids = {
     ...world.sessions.map((session) => session.id),
     ...world.prescriptions.map((prescription) => prescription.id),
     ...world.findings.map((finding) => finding.odontogramId),
+    ...world.periodontalExams.map((exam) => exam.id),
     ...world.capacities.map((capacity) => deterministicUuid('day_capacity', capacity.date)),
     ...world.billing.invoices.map((invoice) => invoice.id),
     ...world.billing.invoices.flatMap((invoice) => invoice.payments.map((pago) => pago.id)),
@@ -286,16 +288,30 @@ const sembrarAgenda = async (client) => {
   const solicitudesHistoriadas = new Set();
 
   for (const appointment of world.appointments) {
+    // El canal de la confirmación y de la cancelación del paciente: el mundo las
+    // representa como hechas por el paciente (los dos canales que él usa).
+    const canalConfirmacion = appointment.confirmedAt === null ? null : 'telegram';
+    const canalCancelacion = appointment.cancelledAt === null ? null : 'telegram';
+
     await client.query(
       `insert into appointments (
          id, request_id, patient_id, patient_name, patient_document, patient_phone, appointment_date,
-         start_time, end_time, duration_minutes, slot_kind, status, call_count, checked_in_at,
-         started_at, finished_at, no_show_reason, force_attended_reason, clinical_session_id,
-         overbook_authorized, overbook_reason, rescheduled_from_id, ics_sequence, notes,
-         created_by, created_at, updated_at, chair_id
-       ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'franja',$11,$12,$13,$14,$15,$16,$17,$18,false,null,$19,0,$20,null,$21,$21,$22)
+         start_time, end_time, duration_minutes, slot_kind, status, call_count,
+         confirmed_at, confirmed_channel, cancelled_at, cancelled_channel,
+         checked_in_at, started_at, finished_at, no_show_reason, force_attended_reason,
+         clinical_session_id, overbook_authorized, overbook_reason, rescheduled_from_id,
+         ics_sequence, notes, created_by, created_at, updated_at, chair_id
+       ) values (
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'franja',$11,$12,
+         $13,$14,$15,$16,
+         $17,$18,$19,$20,null,
+         $21,false,null,$22,
+         0,$23,null,$24,$24,$25
+       )
        on conflict (id) do update set
          status = excluded.status, call_count = excluded.call_count,
+         confirmed_at = excluded.confirmed_at, confirmed_channel = excluded.confirmed_channel,
+         cancelled_at = excluded.cancelled_at, cancelled_channel = excluded.cancelled_channel,
          checked_in_at = excluded.checked_in_at, started_at = excluded.started_at,
          finished_at = excluded.finished_at, no_show_reason = excluded.no_show_reason,
          clinical_session_id = excluded.clinical_session_id, updated_at = excluded.updated_at`,
@@ -312,11 +328,14 @@ const sembrarAgenda = async (client) => {
         appointment.durationMinutes,
         appointment.status,
         appointment.callCount,
+        appointment.confirmedAt,
+        canalConfirmacion,
+        appointment.cancelledAt,
+        canalCancelacion,
         appointment.checkedInAt,
         appointment.startedAt,
         appointment.finishedAt,
         appointment.noShowReason,
-        null,
         appointment.clinicalSessionId,
         appointment.rescheduledFromId,
         appointment.notes,
@@ -326,79 +345,27 @@ const sembrarAgenda = async (client) => {
     );
 
     // El historial de estados es lo que lee la pantalla de historial de la cita:
-    // se reconstruye con las mismas horas que los eventos.
+    // se reconstruye con las mismas horas que los eventos. La confirmación del
+    // paciente (ADR 0052) y la cancelación (ADR 0053) también son pasos del
+    // historial: sin ellos, una cita `confirmada` no decía cuándo se confirmó.
     const pasos = [];
-    if (appointment.status !== 'cancelada' || appointment.cancelledAt === null) {
-      pasos.push({
-        desde: null,
-        hasta: 'programada',
-        cuando: appointment.scheduledAt,
-        motivo: null,
-      });
-    } else {
-      pasos.push({
-        desde: null,
-        hasta: 'programada',
-        cuando: appointment.scheduledAt,
-        motivo: null,
-      });
-      pasos.push({
-        desde: 'programada',
-        hasta: 'cancelada',
-        cuando: appointment.cancelledAt,
-        motivo: appointment.cancelReason,
-      });
-    }
-    if (appointment.notifiedAt !== null)
-      pasos.push({
-        desde: 'programada',
-        hasta: 'notificada',
-        cuando: appointment.notifiedAt,
-        motivo: null,
-      });
-    if (appointment.checkedInAt !== null)
-      pasos.push({
-        desde: 'notificada',
-        hasta: 'en_sala_espera',
-        cuando: appointment.checkedInAt,
-        motivo: null,
-      });
-    if (appointment.calledAt !== null)
-      pasos.push({
-        desde: 'en_sala_espera',
-        hasta: 'llamado',
-        cuando: appointment.calledAt,
-        motivo: null,
-      });
-    if (appointment.startedAt !== null)
-      pasos.push({
-        desde: 'llamado',
-        hasta: 'en_consulta',
-        cuando: appointment.startedAt,
-        motivo: null,
-      });
-    if (appointment.finishedAt !== null)
-      pasos.push({
-        desde: 'en_consulta',
-        hasta: 'atendido',
-        cuando: appointment.finishedAt,
-        motivo: null,
-      });
-    if (appointment.noShowAt !== null)
-      pasos.push({
-        desde: 'notificada',
-        hasta: 'no_asistio',
-        cuando: appointment.noShowAt,
-        motivo: appointment.noShowReason,
-      });
-    if (appointment.rescheduledAt !== null)
-      pasos.push({
-        desde: 'programada',
-        hasta: 'reprogramada',
-        cuando: appointment.rescheduledAt,
-        motivo: 'reprogramada con la cita nueva',
-      });
+    const agregarPaso = (hasta, cuando, motivo = null) => {
+      if (cuando === null) return;
+      pasos.push({ hasta, cuando, motivo });
+    };
+    agregarPaso('programada', appointment.scheduledAt);
+    agregarPaso('notificada', appointment.notifiedAt);
+    agregarPaso('confirmada', appointment.confirmedAt);
+    agregarPaso('en_sala_espera', appointment.checkedInAt);
+    agregarPaso('llamado', appointment.calledAt);
+    agregarPaso('en_consulta', appointment.startedAt);
+    agregarPaso('atendido', appointment.finishedAt);
+    agregarPaso('cancelada', appointment.cancelledAt, appointment.cancelReason);
+    agregarPaso('no_asistio', appointment.noShowAt, appointment.noShowReason);
+    agregarPaso('reprogramada', appointment.rescheduledAt, 'reprogramada con la cita nueva');
+    pasos.sort((left, right) => new Date(left.cuando).getTime() - new Date(right.cuando).getTime());
 
+    let desde = null;
     for (const [index, paso] of pasos.entries()) {
       await client.query(
         `insert into status_history (id, entity_type, entity_id, from_status, to_status, reason, actor_id, actor_username, occurred_at)
@@ -406,12 +373,13 @@ const sembrarAgenda = async (client) => {
         [
           deterministicUuid('status_history', `${appointment.id}:${String(index)}`),
           appointment.id,
-          paso.desde,
+          desde,
           paso.hasta,
           paso.motivo,
           paso.cuando,
         ],
       );
+      desde = paso.hasta;
     }
 
     if (!solicitudesHistoriadas.has(appointment.requestId)) {
@@ -426,6 +394,19 @@ const sembrarAgenda = async (client) => {
           appointment.scheduledAt,
         ],
       );
+      if (appointment.cancelledAt !== null) {
+        // Cancelar devuelve la solicitud a la cola (ADR 0028): el historial lo dice.
+        await client.query(
+          `insert into status_history (id, entity_type, entity_id, from_status, to_status, reason, actor_id, actor_username, occurred_at)
+           values ($1,'request',$2,'programada','en_espera_cita',$3,null,'seed-test',$4)`,
+          [
+            deterministicUuid('status_history', `${appointment.requestId}:en_espera_cita`),
+            appointment.requestId,
+            'El paciente canceló: el ticket vuelve a la cola',
+            appointment.cancelledAt,
+          ],
+        );
+      }
     }
   }
 
@@ -504,11 +485,28 @@ const sembrarClinica = async (client) => {
     const clave = `clinical/${prescription.patientId}/${prescription.id}.pdf`;
     const guardado = await almacen.save({ key: clave, data: pdf });
 
+    const pacienteDeLaReceta = world.patients.find(
+      (patient) => patient.id === prescription.patientId,
+    );
+    // La instantánea que imprime el récipe: la misma forma que guarda el servicio
+    // (`prescription-service.ts`), no un objeto de conveniencia del seed.
+    const snapshotPaciente =
+      pacienteDeLaReceta === undefined
+        ? { modoTest: true, pacienteId: prescription.patientId }
+        : {
+            fullName: pacienteDeLaReceta.fullName,
+            document: pacienteDeLaReceta.document,
+            birthDate: pacienteDeLaReceta.birthDate,
+            sex: pacienteDeLaReceta.sex,
+            age: pacienteDeLaReceta.age,
+          };
+
     await client.query(
       `insert into prescriptions (id, prescription_number, session_id, patient_id, status, general_instructions, patient_snapshot, issued_at, issued_by, issued_by_username, verify_code, pdf_path, pdf_sha256, generated_at, print_count, created_by, created_by_username, created_at, updated_at)
        values ($1,$2,$3,$4,'emitida',$5,$6::jsonb,$7,null,'seed-test',$8,$9,$10,$7,0,null,'seed-test',$7,$7)
        on conflict (id) do update set
          status = 'emitida', general_instructions = excluded.general_instructions,
+         patient_snapshot = excluded.patient_snapshot,
          issued_at = excluded.issued_at, verify_code = excluded.verify_code,
          pdf_path = excluded.pdf_path, pdf_sha256 = excluded.pdf_sha256,
          generated_at = excluded.generated_at, updated_at = excluded.updated_at`,
@@ -518,7 +516,7 @@ const sembrarClinica = async (client) => {
         prescription.sessionId,
         prescription.patientId,
         prescription.generalInstructions,
-        JSON.stringify({ modoTest: true, pacienteId: prescription.patientId }),
+        JSON.stringify(snapshotPaciente),
         prescription.issuedAt,
         prescription.verifyCode,
         guardado.path,
@@ -585,6 +583,46 @@ const sembrarOdontograma = async (client) => {
     );
   }
 
+  // Periodontogramas finalizados (v1.1): el documento entero en `teeth_data`, con sus
+  // índices derivados y la clasificación que habría firmado el odontólogo.
+  for (const exam of world.periodontalExams) {
+    await client.query(
+      `insert into periodontogram_exams (
+         id, patient_id, status, exam_date, teeth_data, risk_factors, diagnosis, metrics,
+         notes, revision, schema_version, session_id, recorded_by, recorded_by_username,
+         finalized_by, finalized_by_username, finalized_at, print_count, last_printed_at,
+         created_at, updated_at
+       ) values (
+         $1,$2,'finalizado',$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,
+         $8,$9,$10,$11,null,'seed-test',
+         null,'seed-test',$12,0,null,
+         $13,$12
+       )
+       on conflict (id) do update set
+         status = 'finalizado', exam_date = excluded.exam_date,
+         teeth_data = excluded.teeth_data, risk_factors = excluded.risk_factors,
+         diagnosis = excluded.diagnosis, metrics = excluded.metrics,
+         notes = excluded.notes, revision = excluded.revision,
+         schema_version = excluded.schema_version, session_id = excluded.session_id,
+         finalized_at = excluded.finalized_at, updated_at = excluded.updated_at`,
+      [
+        exam.id,
+        exam.patientId,
+        exam.examDate,
+        JSON.stringify(exam.chart),
+        JSON.stringify(exam.riskFactors),
+        exam.diagnosis === null ? null : JSON.stringify(exam.diagnosis),
+        JSON.stringify(exam.metrics),
+        exam.notes,
+        exam.revision,
+        exam.schemaVersion,
+        exam.sessionId,
+        exam.finalizedAt,
+        exam.createdAt,
+      ],
+    );
+  }
+
   for (const finding of world.findings) {
     await client.query(
       `insert into tooth_findings (id, odontogram_id, patient_id, tooth_number, surface, condition, state, notes, recorded_by, recorded_by_username, recorded_in_session_id, recorded_at, updated_at, resolved_at)
@@ -623,7 +661,7 @@ const sembrarOdontograma = async (client) => {
   }
 
   const eventos = await sembrarEventos(client, worldEventsFor(world, 'odontogram'));
-  return { eventos };
+  return { eventos, periodontogramas: world.periodontalExams.length };
 };
 
 // ── Facturación ───────────────────────────────────────────────────────────────
@@ -1064,11 +1102,16 @@ const borrarClinica = async (client) => {
 };
 
 const borrarOdontograma = async (client) => {
+  const periodontogramas = await client.query(
+    'delete from periodontogram_exams where id = any($1::uuid[])',
+    [ids.periodontogramas],
+  );
   const borrados = await client.query(
     'delete from odontograms where patient_id = any($1::uuid[])',
     [ids.pacientes],
   );
   return (
+    (periodontogramas.rowCount ?? 0) +
     (borrados.rowCount ?? 0) +
     (await borrarEventos(
       client,
@@ -1373,7 +1416,8 @@ const resumenDelMundo = () => {
   );
   dato(
     `Historias: ${String(world.totals.records)} · sesiones: ${String(world.totals.sessions)} · ` +
-      `récipes: ${String(world.totals.prescriptions)} · hallazgos: ${String(world.totals.findings)}`,
+      `récipes: ${String(world.totals.prescriptions)} · hallazgos: ${String(world.totals.findings)} · ` +
+      `periodontogramas: ${String(world.totals.periodontalExams)}`,
   );
   dato(
     `Facturación: ${String(world.totals.invoices)} factura(s) —${String(world.totals.drafts)} en borrador— · ` +
@@ -1405,10 +1449,10 @@ const main = async () => {
       );
       dato('citas, solicitudes, historias, sesiones, récipes (y sus PDF), odontogramas,');
       dato(
-        `facturas (${String(ids.facturas.length)}), cobros (${String(ids.cobros.length)}), notas de crédito,`,
+        `periodontogramas, facturas (${String(ids.facturas.length)}), cobros (${String(ids.cobros.length)}),`,
       );
-      dato('tasas del mundo, aranceles a cero, avisos, pantallas, auditoría del seed,');
-      dato('proyección de reportes y sus eventos.');
+      dato('notas de crédito, tasas del mundo, aranceles a cero, avisos, pantallas,');
+      dato('auditoría del seed, proyección de reportes y sus eventos.');
       ok('No se tocó nada (--dry-run).');
       return;
     }
@@ -1425,7 +1469,8 @@ const main = async () => {
   if (dryRun) {
     titulo('Siembra (simulación)');
     dato('Escribiría en odonto_patients, odonto_scheduling, odonto_clinical, odonto_odontogram');
-    dato('y odonto_billing (tasas, aranceles, facturas, cobros y nota de crédito),');
+    dato('(historias, sesiones, odontogramas y periodontogramas) y odonto_billing');
+    dato('(tasas, aranceles, facturas, cobros y nota de crédito),');
     dato('y dejaría los eventos en el outbox de cada servicio.');
     ok('No se tocó nada (--dry-run).');
     return;
@@ -1438,6 +1483,11 @@ const main = async () => {
       ok(
         `billing: ${String(datos.facturas)} factura(s), ${String(datos.cobros)} cobro(s), ` +
           `${String(datos.notas)} nota(s) y ${String(datos.tasas)} tasa(s) · ` +
+          `${String(datos.eventos)} evento(s) nuevos en el outbox`,
+      );
+    } else if (parte === 'odontogram') {
+      ok(
+        `odontogram: ${String(datos.periodontogramas)} periodontograma(s) · ` +
           `${String(datos.eventos)} evento(s) nuevos en el outbox`,
       );
     } else if (datos.eventos !== undefined) {

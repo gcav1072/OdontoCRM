@@ -76,6 +76,24 @@ const PROCEDURE_LABELS: ReadonlyMap<string, string> = new Map(
   SESSION_PROCEDURES.map((item) => [item.code as string, item.label as string]),
 );
 
+const PROCEDURE_CODE_SET: ReadonlySet<string> = new Set(SESSION_PROCEDURE_CODES);
+
+/**
+ * Código de un procedimiento de la sesión. Los 28 códigos del catálogo clínico
+ * siguen siendo los de siempre; a partir de la v1.2.2 el catálogo del arancel
+ * puede añadir **servicios propios** y la sesión los marca con su código estable
+ * (minúsculas, letras, números y `_`) y su nombre visible (`label`).
+ */
+const procedureCodeSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(60)
+  .regex(
+    /^[a-z][a-z0-9_]*$/,
+    'El código va en minúsculas: empieza por una letra y sigue con letras, números o _',
+  );
+
 /** Texto del procedimiento: el «otros» manda cuando el código es `otros`. */
 export const procedureLabel = (code: string): string => PROCEDURE_LABELS.get(code) ?? code;
 
@@ -199,7 +217,13 @@ export const emptySessionExam = (): ClinicalSessionExam => ({
 
 export const sessionProcedureSchema = z
   .object({
-    code: z.enum(SESSION_PROCEDURE_CODES),
+    code: procedureCodeSchema,
+    /**
+     * Nombre visible del procedimiento. Es obligatorio para un código que no está en el
+     * catálogo clínico (un servicio añadido desde Caja) y, cuando viaja, manda sobre la
+     * etiqueta por defecto: así el documento conserva el nombre con el que se hizo.
+     */
+    label: optionalText(120).optional(),
     /** Obligatorio cuando el código es `otros`. */
     detalle: optionalText(200),
     toothNumber: toothNumberSchema.nullable().default(null),
@@ -214,6 +238,17 @@ export const sessionProcedureSchema = z
         code: 'custom',
         path: ['detalle'],
         message: 'Describe el procedimiento en «otro procedimiento»',
+      });
+    }
+    if (
+      !PROCEDURE_CODE_SET.has(value.code) &&
+      value.code !== 'otros' &&
+      (value.label === null || value.label === undefined || value.label.trim().length < 3)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['label'],
+        message: 'Escribe el nombre del procedimiento: ese código no está en el catálogo',
       });
     }
     if (value.toothNumber === null && value.surfaces.length > 0) {
@@ -237,7 +272,13 @@ export type SessionProcedure = z.infer<typeof sessionProcedureSchema>;
  * consumidores actuales ignoran lo que no conocen.
  */
 export interface SessionProcedureBlock {
-  code: SessionProcedureCode;
+  /** Código estable del catálogo clínico o del servicio añadido desde Caja. */
+  code: string;
+  /**
+   * Nombre visible cuando el código no es del catálogo fijo (o cuando el arancel lo
+   * renombró). Es aditivo: los consumidores actuales pueden seguir cruzando por `code`.
+   */
+  label: string | null;
   /** Detalle escrito a mano: el que hace falta cuando el código es `otros`. */
   detail: string | null;
   toothNumber: number | null;
@@ -250,6 +291,7 @@ export const sessionProcedureBlocks = (
 ): SessionProcedureBlock[] =>
   procedimientos.map((procedimiento) => ({
     code: procedimiento.code,
+    label: procedimiento.label ?? null,
     detail: procedimiento.detalle,
     toothNumber: procedimiento.toothNumber,
     surfaces: procedimiento.surfaces,
@@ -371,7 +413,9 @@ export const clinicalSessionCanClose = (content: ClinicalSessionContent): boolea
 /** Texto de un procedimiento: «Obturación con resina compuesta · 26 (oclusal)». */
 export const sessionProcedureText = (procedure: SessionProcedure): string => {
   const nombre =
-    procedure.code === 'otros' ? (procedure.detalle ?? 'Otro') : procedureLabel(procedure.code);
+    procedure.code === 'otros'
+      ? (procedure.detalle ?? 'Otro')
+      : (procedure.label ?? procedureLabel(procedure.code));
   if (procedure.toothNumber === null) return nombre;
   const caras = (procedure.surfaces as readonly ToothSurface[]).map((surface) =>
     surfaceLabelFor(procedure.toothNumber as number, surface),

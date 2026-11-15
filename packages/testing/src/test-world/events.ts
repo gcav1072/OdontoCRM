@@ -690,6 +690,49 @@ const eventosDeOdontograma = (world: TestWorld): TestWorldEvent[] => {
 };
 
 /**
+ * Eventos de **periodontograma**: el cierre de cada examen sembrado. El servicio
+ * publica el resumen (KPIs) y no la boca entera; el mundo hace lo mismo para que
+ * la auditoría lea la misma carga que si el odontólogo hubiera cerrado el examen.
+ */
+const eventosDePeriodontograma = (world: TestWorld): TestWorldEvent[] =>
+  world.periodontalExams.map((exam) =>
+    evento({
+      key: `${EVENT_TOPICS.periodontalExamFinalized}:${exam.id}`,
+      topic: EVENT_TOPICS.periodontalExamFinalized,
+      aggregateId: exam.id,
+      producer: 'odontogram',
+      occurredAt: exam.finalizedAt,
+      payload: {
+        ...auditar({
+          entityType: 'periodontogram',
+          entityId: exam.id,
+          action: 'periodontogram_finalized',
+          summary: `Periodontograma del ${dateVe(exam.examDate)} · finalizado`,
+          changedFields: ['estado'],
+          before: {
+            status: 'borrador',
+            revision: 0,
+            metrics: exam.metrics,
+            diagnosis: null,
+          },
+          after: {
+            status: exam.status,
+            revision: exam.revision,
+            metrics: exam.metrics,
+            diagnosis: exam.diagnosis,
+          },
+        }),
+        patientId: exam.patientId,
+        examId: exam.id,
+        status: exam.status,
+        examDate: exam.examDate,
+        metrics: exam.metrics,
+        diagnosis: exam.diagnosis,
+      },
+    }),
+  );
+
+/**
  * Eventos de **facturación**: la tasa de cada día, la emisión de cada factura, cada
  * cobro (y su anulación) y la nota de crédito de la que se anuló.
  *
@@ -914,6 +957,7 @@ export const buildTestWorldEvents = (world: TestWorld): TestWorldEvent[] =>
     ...eventosDeAgenda(world),
     ...eventosDeClinica(world),
     ...eventosDeOdontograma(world),
+    ...eventosDePeriodontograma(world),
     ...eventosDeFacturacion(world),
   ].sort((left, right) =>
     left.occurredAt === right.occurredAt
@@ -951,6 +995,7 @@ export const worldFingerprints = (
   sessions: string;
   prescriptions: string;
   findings: string;
+  periodontalExams: string;
   rates: string;
   aranceles: string;
   invoices: string;
@@ -968,6 +1013,7 @@ export const worldFingerprints = (
   sessions: fingerprint(world.sessions),
   prescriptions: fingerprint(world.prescriptions),
   findings: fingerprint(world.findings),
+  periodontalExams: fingerprint(world.periodontalExams),
   rates: fingerprint(world.billing.rates),
   aranceles: fingerprint(world.billing.aranceles),
   // Las partidas y los cobros van dentro de la factura: una huella por factura dice

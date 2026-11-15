@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   FILTROS_VACIOS,
   aParametrosDeConsulta,
+  catalogItemChanges,
+  catalogItemIsValid,
   esLineaManual,
   faltaDescripcionManual,
   formatBs,
@@ -12,6 +14,7 @@ import {
   linesReady,
   liveInvoiceTotals,
   nuevaLineaManual,
+  nuevoCatalogItem,
   parseUsdToCents,
   puedeAnularse,
   puedeCobrarse,
@@ -21,6 +24,7 @@ import {
   reimpresionesEnTexto,
   taxRateForCategory,
   toDraftItems,
+  toEditableCatalogItem,
   toEditableLine,
   type EditableLine,
 } from './caja';
@@ -311,5 +315,63 @@ describe('el historial de la caja', () => {
     expect(rangoInvalido({ ...FILTROS_VACIOS, from: '2026-10-05', to: '2026-10-01' })).toBe(true);
     expect(rangoInvalido({ ...FILTROS_VACIOS, from: '2026-10-01', to: '2026-10-05' })).toBe(false);
     expect(rangoInvalido(FILTROS_VACIOS)).toBe(false);
+  });
+});
+
+describe('el catálogo del arancel en la caja', () => {
+  const original = {
+    id: '00000000-0000-4000-8000-000000000001',
+    code: 'profilaxis',
+    name: 'Profilaxis (limpieza)',
+    kind: 'servicio' as const,
+    priceCentsUsd: 0,
+    taxCategory: 'exento' as const,
+    isActive: true,
+  };
+
+  it('una fila se edita con el precio en texto y el 0 se ve como 0,00', () => {
+    const fila = toEditableCatalogItem(original);
+    expect(fila).toMatchObject({
+      code: 'profilaxis',
+      name: 'Profilaxis (limpieza)',
+      priceText: '0,00',
+      isActive: true,
+      kind: 'servicio',
+    });
+    expect(catalogItemIsValid(fila)).toBe(true);
+  });
+
+  it('solo manda lo que cambió: nombre, precio, IVA o estado', () => {
+    const fila = toEditableCatalogItem(original);
+    expect(catalogItemChanges(fila, original)).toBeNull();
+
+    expect(catalogItemChanges({ ...fila, priceText: '15,50' }, original)).toEqual({
+      priceCentsUsd: 1_550,
+    });
+    expect(catalogItemChanges({ ...fila, name: '  Profilaxis dental  ' }, original)).toEqual({
+      name: 'Profilaxis dental',
+    });
+    expect(catalogItemChanges({ ...fila, isActive: false }, original)).toEqual({
+      isActive: false,
+    });
+    // Un precio que no se entiende no se manda (y la fila queda inválida para guardar).
+    expect(catalogItemChanges({ ...fila, priceText: 'quince' }, original)).toBeNull();
+    expect(catalogItemIsValid({ ...fila, priceText: 'quince' })).toBe(false);
+    expect(catalogItemChanges({ ...fila, name: 'ab' }, original)).toBeNull();
+  });
+
+  it('el alta nace sin precio y con la categoría del tipo', () => {
+    expect(nuevoCatalogItem('Ortodoncia', 'ortodoncia', 'servicio', '')).toMatchObject({
+      code: 'ortodoncia',
+      kind: 'servicio',
+      priceCentsUsd: 0,
+      taxCategory: 'exento',
+    });
+    expect(nuevoCatalogItem('Cepillo', 'cepillo', 'bien', '3,00')).toMatchObject({
+      kind: 'bien',
+      priceCentsUsd: 300,
+      taxCategory: 'general',
+    });
+    expect(nuevoCatalogItem('Gel', 'gel', 'bien', '12,00', 'exento').taxCategory).toBe('exento');
   });
 });

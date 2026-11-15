@@ -1,6 +1,6 @@
 {
   "name": "@odontocrm/events",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "private": true,
   "description": "Catálogo de eventos de dominio y sobre (envelope) con validación Zod",
   "type": "module",

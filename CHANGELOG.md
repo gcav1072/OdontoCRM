@@ -4,9 +4,18 @@ Todos los cambios relevantes de OdontoCRM. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 fases: cada fase termina con sus commits atómicos y su etiqueta `fase-N`.
 
-## [Sin publicar] — v1.2.2: «posponer» y «cancelar la cita» definitiva
+## [1.2.2] — 2026-11-14: «posponer», «cancelar la cita» definitiva y catálogo editable
 
 ### Añadido
+- **Catálogo editable de productos y servicios en Caja**: una sección nueva permite dar de alta
+  productos (bienes) y servicios, corregir el nombre y el **precio en USD**, ajustar la categoría
+  fiscal y **eliminar** (baja lógica) con reactivación. Los 28 servicios del catálogo clínico siguen
+  sembrados **con precio 0**; los dos bienes de ejemplo conservan su precio. Cada alta, cambio o baja
+  publica `billing.catalog.item_changed` y deja la auditoría `catalog_item_changed` con el antes y el
+  después. El código y el tipo no se editan: son la identidad que copiaron las partidas emitidas.
+  Los **servicios activos** del arancel aparecen también en el selector de procedimientos de la
+  sesión (con el nombre que la clínica les puso); los dados de baja dejan de ofrecerse allí y en la
+  caja, y el nombre viaja con la sesión para que el documento y la factura digan lo que se hizo.
 - **Cancelar la cita definitivamente desde el bot**: la cita queda `cancelada` (libera franja y cupo)
   y, si era la última en pie, la **solicitud pasa a `cancelada`** y no vuelve a la lista de espera.
   Sin borrado físico: ticket, datos e historial siguen consultables
@@ -26,8 +35,17 @@ fases: cada fase termina con sus commits atómicos y su etiqueta `fase-N`.
   `0009_v1_2_2_posponer_cancelar.sql` (protegida por el texto anterior, no pisa personalizaciones).
 - **Reportes**: el consumidor lee `after.devolverACola` y proyecta `fact_request` como `cancelada`
   (con `cancelledAt`) en la definitiva, en vez de forzar `en_espera_cita`.
+- **Seeds de prueba al día con los esquemas actuales**: las citas sembradas guardan la
+  **confirmación** y la **cancelación del paciente** (fecha y canal), el historial de estados
+  incluye `confirmada` y la vuelta del ticket a la cola; los récipes llevan la **instantánea**
+  completa del paciente; y **10 periodontogramas finalizados** (perfiles periodontal, diabetes y
+  desdentado parcial, con dos exámenes en un mismo paciente para la comparación) se suman a las
+  historias, sesiones y odontogramas que ya sembraba el mundo. `seed:verify` comprueba el documento
+  periodontal completo y sus diagnósticos.
 
 ### Cambiado
+- **Versión 1.2.2** en la raíz, los 18 workspaces, `SERVICE_VERSION` por defecto de los 9 servicios
+  y el gateway, `.env.example`, el aprovisionamiento de Fedora y el lockfile.
 - La acción histórica de cancelar pasa a llamarse **posponer**: mismo efecto (cita `cancelada` y
   ticket de vuelta a la cola), con los textos `cita_pospuesta_paciente` y «quedó pospuesta» en el
   estado de la solicitud.

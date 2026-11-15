@@ -122,11 +122,13 @@ import {
   type BillingPrintResult,
   type BillingRateStatus,
   type CollectPaymentInput,
+  type CreateBillingCatalogItemInput,
   type InvoiceStatus,
   type SetExchangeRateInput,
   type BillingRate,
   type BillingSettings,
   type CreditNoteCancellationType,
+  type UpdateBillingCatalogItemInput,
   type UpdateBillingSettingsInput,
   type AppSettingsView,
   type AppSettingsInput,
@@ -588,6 +590,17 @@ export const billingApi = {
     api.put<BillingDraftSaved>(`/billing/drafts/${id}/items`, input),
   catalog: (signal?: AbortSignal): Promise<{ items: BillingCatalogItem[] }> =>
     api.get<{ items: BillingCatalogItem[] }>('/billing/catalog', { signal }),
+  /** Alta de un producto o servicio del arancel (el código lo comprueba el servicio). */
+  createCatalogItem: (input: CreateBillingCatalogItemInput): Promise<BillingCatalogItem> =>
+    api.post<BillingCatalogItem>('/billing/catalog', input),
+  /** Edición parcial: nombre, precio, categoría fiscal o estado. */
+  updateCatalogItem: (
+    id: string,
+    input: UpdateBillingCatalogItemInput,
+  ): Promise<BillingCatalogItem> => api.patch<BillingCatalogItem>(`/billing/catalog/${id}`, input),
+  /** **Eliminar** es dar de baja: se conserva la fila y deja de ofrecerse en la caja. */
+  deleteCatalogItem: (id: string): Promise<BillingCatalogItem> =>
+    api.delete<BillingCatalogItem>(`/billing/catalog/${id}`),
   /** **Emitir**: toma los dos números, congela la tasa y archiva el PDF. No hay vuelta atrás. */
   issue: (id: string): Promise<BillingInvoiceIssued> =>
     api.post<BillingInvoiceIssued>(`/billing/drafts/${id}/issue`, { confirm: true }),

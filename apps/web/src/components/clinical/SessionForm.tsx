@@ -16,6 +16,7 @@ import {
   emptyMaterial,
   emptyProcedure,
   surfacesForTooth,
+  type SessionProcedureOption,
 } from '../../lib/clinical-session';
 import { clinicalOptionLabel } from '../../lib/clinical';
 import { t } from '../../lib/i18n';
@@ -34,6 +35,11 @@ export interface SessionFormProps {
   onChange: (content: ClinicalSessionContent) => void;
   /** Sin permiso de escritura (la secretaría lee) el formulario va deshabilitado. */
   disabled?: boolean;
+  /**
+   * Procedimientos disponibles: los del catálogo clínico más los **servicios** que la
+   * clínica añadió en Caja. Si no se pasa, se usan los 28 del contrato.
+   */
+  procedureOptions?: readonly SessionProcedureOption[];
 }
 
 /** Campo de texto largo del documento. */
@@ -177,16 +183,20 @@ const ExamBlock = ({ props }: { props: SessionFormProps }) => {
 
 const ProcedureRow = ({
   procedure,
+  options,
   disabled,
   onChange,
   onRemove,
 }: {
   procedure: SessionProcedure;
+  options: readonly SessionProcedureOption[];
   disabled: boolean;
   onChange: (procedure: SessionProcedure) => void;
   onRemove: () => void;
 }) => {
   const caras = surfacesForTooth(procedure.toothNumber);
+  const opcionActual = options.some((option) => option.code === procedure.code);
+  const nombreActual = procedure.label ?? procedure.code;
 
   const toggleSurface = (surface: ToothSurface): void => {
     const surfaces = procedure.surfaces.includes(surface)
@@ -202,11 +212,16 @@ const ProcedureRow = ({
           <Select
             disabled={disabled}
             value={procedure.code}
-            onChange={(event) =>
-              onChange({ ...procedure, code: event.target.value as SessionProcedure['code'] })
-            }
+            onChange={(event) => {
+              const code = event.target.value;
+              const option = options.find((candidato) => candidato.code === code);
+              // El nombre viaja con la sesión: si mañana el arancel cambia, el
+              // documento sigue diciendo lo que se hizo ese día.
+              onChange({ ...procedure, code, label: option?.label ?? null });
+            }}
           >
-            {SESSION_PROCEDURE_OPTIONS.map((option) => (
+            {!opcionActual && <option value={procedure.code}>{nombreActual}</option>}
+            {options.map((option) => (
               <option key={option.code} value={option.code}>
                 {option.label}
               </option>
@@ -316,7 +331,12 @@ const ProcedureRow = ({
 };
 
 const ProceduresBlock = ({ props }: { props: SessionFormProps }) => {
-  const { content, onChange, disabled = false } = props;
+  const {
+    content,
+    onChange,
+    disabled = false,
+    procedureOptions = SESSION_PROCEDURE_OPTIONS,
+  } = props;
 
   const setProcedimiento = (index: number, procedure: SessionProcedure): void => {
     const procedimientos = content.procedimientos.map((item, position) =>
@@ -336,6 +356,7 @@ const ProceduresBlock = ({ props }: { props: SessionFormProps }) => {
             <ProcedureRow
               key={`${String(index)}-${procedure.code}`}
               procedure={procedure}
+              options={procedureOptions}
               disabled={disabled}
               onChange={(siguiente) => setProcedimiento(index, siguiente)}
               onRemove={() =>
@@ -358,9 +379,16 @@ const ProceduresBlock = ({ props }: { props: SessionFormProps }) => {
           size="sm"
           disabled={disabled}
           leadingIcon={<Plus className="size-4" aria-hidden />}
-          onClick={() =>
-            onChange({ ...content, procedimientos: [...content.procedimientos, emptyProcedure()] })
-          }
+          onClick={() => {
+            const primero = procedureOptions[0];
+            onChange({
+              ...content,
+              procedimientos: [
+                ...content.procedimientos,
+                emptyProcedure(primero?.code ?? 'consulta_evaluacion', primero?.label ?? null),
+              ],
+            });
+          }}
         >
           {t('clinica.sesion.agregarProcedimiento')}
         </Button>

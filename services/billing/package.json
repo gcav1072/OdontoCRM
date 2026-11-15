@@ -1,6 +1,6 @@
 {
   "name": "@odontocrm/billing",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "private": true,
   "description": "Facturación y pagos: caja, documentos fiscales archivados y tasa BCV",
   "type": "module",
@@ -11,11 +11,11 @@
     "db:migrate": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/db/migrate.js"
   },
   "dependencies": {
-    "@odontocrm/contracts": "^1.1.0",
-    "@odontocrm/db": "^1.1.0",
-    "@odontocrm/events": "^1.1.0",
-    "@odontocrm/kernel": "^1.1.0",
-    "@odontocrm/storage": "^1.1.0",
+    "@odontocrm/contracts": "^1.2.2",
+    "@odontocrm/db": "^1.2.2",
+    "@odontocrm/events": "^1.2.2",
+    "@odontocrm/kernel": "^1.2.2",
+    "@odontocrm/storage": "^1.2.2",
     "fastify": "^5.12.7",
     "playwright": "^1.64.1"
   }

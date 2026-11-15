@@ -5,7 +5,7 @@ odontograma, récipes, reportes y auditoría — construido como **microservicio
 TypeScript** sobre **PostgreSQL**, pensado para correr en la red local de la clínica y,
 más adelante, fuera de ella por VPN.
 
-> **Estado: versión `1.1.0` — Fases 10, 11 y 12 completadas, las mejoras de resiliencia dentro, la
+> **Estado: versión `1.2.2` — Fases 10, 11 y 12 completadas, las mejoras de resiliencia dentro, la
 > batería de pruebas manuales E2E pasada completa y el periodontograma de la v1.1 en su sitio; el
 > sistema está listo para la clínica.** Las diez fases del plan están implementadas y validadas:
 > identidad y sesiones, pacientes, agenda, bot de Telegram y WhatsApp, secretaría y pantallas kiosko,

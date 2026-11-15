@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { loadBillingConfig } from './config.js';
 import { createBillingDatabase } from './db/client.js';
-import { exchangeRates, fiscalForms, invoiceSeries } from './db/schema.js';
+import { exchangeRates, fiscalForms, invoiceSeries, treatmentCatalog } from './db/schema.js';
 import { createBillingServer } from './server.js';
 
 /**
@@ -37,6 +37,7 @@ const MARKER = `pruebas-rutas-${String(Date.now()).slice(-7)}`;
 const FECHA_TASA = '2027-01-15';
 const SERIE = 'Q';
 const BASE = Number(String(Date.now()).slice(-9)) * 1000;
+const CODIGO_CATALOGO = `prueba_ruta_catalogo_${String(Date.now()).slice(-7)}`;
 
 /** Las cabeceras que en producción inyecta el gateway tras validar el JWT. */
 const identidad = (
@@ -94,6 +95,7 @@ describeWithDatabase('las rutas de facturación por HTTP', () => {
     if (idsLotes.length > 0) {
       await handle.db.delete(fiscalForms).where(inArray(fiscalForms.id, idsLotes));
     }
+    await handle.db.delete(treatmentCatalog).where(eq(treatmentCatalog.code, CODIGO_CATALOGO));
     await handle.db.delete(invoiceSeries).where(eq(invoiceSeries.series, SERIE));
     await app.close();
     await handle.close();
@@ -135,6 +137,72 @@ describeWithDatabase('las rutas de facturación por HTTP', () => {
     expect(lote.controlFrom).toBe(String(BASE));
     expect(lote.nextControl).toBe(String(BASE));
     idsLotes.push(lote.id);
+  });
+
+  it('el arancel se da de alta, se corrige y se da de baja por HTTP (201/200)', async () => {
+    const creado = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/catalog',
+      headers: identidad('admin'),
+      payload: {
+        code: CODIGO_CATALOGO,
+        name: 'Servicio de prueba de la ruta',
+        kind: 'servicio',
+        priceCentsUsd: 0,
+      },
+    });
+    expect(creado.statusCode).toBe(201);
+    const item = creado.json<{
+      id: string;
+      code: string;
+      priceCentsUsd: number;
+      isActive: boolean;
+    }>();
+    expect(item).toMatchObject({
+      code: CODIGO_CATALOGO,
+      priceCentsUsd: 0,
+      isActive: true,
+    });
+
+    const corregido = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/billing/catalog/${item.id}`,
+      headers: identidad('secretario'),
+      payload: { priceCentsUsd: 2_500 },
+    });
+    expect(corregido.statusCode).toBe(200);
+    expect(corregido.json<{ priceCentsUsd: number }>().priceCentsUsd).toBe(2_500);
+
+    // El odontólogo solo lee: no toca el arancel.
+    const sinPermiso = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/catalog',
+      headers: identidad('odontologo'),
+      payload: { code: `${CODIGO_CATALOGO}_x`, name: 'No debería crearse', kind: 'bien' },
+    });
+    expect(sinPermiso.statusCode).toBe(403);
+
+    // Un servicio gravado o un código con mayúsculas no pasan el contrato.
+    const invalido = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/catalog',
+      headers: identidad('admin'),
+      payload: {
+        code: 'CODIGO_INVALIDO',
+        name: 'Servicio gravado',
+        kind: 'servicio',
+        taxCategory: 'general',
+      },
+    });
+    expect(invalido.statusCode).toBe(400);
+
+    const baja = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/billing/catalog/${item.id}`,
+      headers: identidad('admin'),
+    });
+    expect(baja.statusCode).toBe(200);
+    expect(baja.json<{ isActive: boolean }>().isActive).toBe(false);
   });
 
   it('sin sesión no se pasa (401) y sin permiso tampoco (403)', async () => {
