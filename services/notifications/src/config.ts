@@ -38,6 +38,19 @@ export const notificationsEnvSchema = baseEnvSchema
     /** `auto` usa el bot real si hay token; `simulado` fuerza las pruebas sin red. */
     TELEGRAM_MODE: z.enum(['auto', 'real', 'simulado']).default('auto'),
     /**
+     * Transporte de entrada para Telegram: `polling` (on-prem, ADR 0008) o `webhook`
+     * (PaaS HTTPS público, evita conexiones permanentes y choques 409 en deploys).
+     */
+    TELEGRAM_TRANSPORT: z.enum(['polling', 'webhook']).default('polling'),
+    TELEGRAM_WEBHOOK_URL: z.preprocess(
+      (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
+      z.string().url().optional(),
+    ),
+    TELEGRAM_WEBHOOK_SECRET: z.preprocess(
+      (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
+      z.string().min(16).max(256).optional(),
+    ),
+    /**
      * **WhatsApp (ADR 0072).** El canal tiene dos proveedores detrás del mismo id:
      *
      * - `baileys` (por defecto): socket saliente y sesión vinculada por QR/código.
@@ -231,6 +244,18 @@ export const telegramMode = (config: NotificationsConfig): 'real' | 'simulado' =
     ? 'simulado'
     : 'real';
 
+/**
+ * Transporte efectivo de Telegram: `webhook` cuando está pedido, hay URL + secreto
+ * y el bot está en modo `real`; en caso contrario `polling`.
+ */
+export const telegramTransport = (config: NotificationsConfig): 'polling' | 'webhook' =>
+  config.TELEGRAM_TRANSPORT === 'webhook' &&
+  config.TELEGRAM_WEBHOOK_URL !== undefined &&
+  config.TELEGRAM_WEBHOOK_SECRET !== undefined &&
+  telegramMode(config) === 'real'
+    ? 'webhook'
+    : 'polling';
+
 export const retryDelays = (config: NotificationsConfig): number[] =>
   config.RETRY_DELAYS_SECONDS.split(',')
     .map((value) => Number(value.trim()))
@@ -325,6 +350,9 @@ const telegramSignature = (config: NotificationsConfig): string =>
     config.ADMIN_TELEGRAM_BOT_TOKEN ?? null,
     config.ADMIN_TELEGRAM_CHAT_ID ?? null,
     telegramMode(config),
+    telegramTransport(config),
+    config.TELEGRAM_WEBHOOK_URL ?? null,
+    config.TELEGRAM_WEBHOOK_SECRET ?? null,
   ]);
 
 /**

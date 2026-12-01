@@ -28,6 +28,7 @@ import {
   type WhatsAppSessionState,
   type WhatsAppSessionView,
 } from '@odontocrm/contracts';
+import type { AdvisoryLockHandle } from '@odontocrm/db';
 import { ConflictError, ServiceUnavailableError, ValidationError } from '@odontocrm/kernel';
 
 import type { AdminAlerter } from '../../alertas.js';
@@ -89,6 +90,8 @@ export interface WhatsAppSesionOptions {
   logger?: BaileysLogger;
   onError?: (error: unknown, contexto: string) => void;
   onAuditoria?: (evento: WhatsAppSessionAudit) => Promise<void> | void;
+  /** Bloqueo exclusivo opcional (PostgreSQL advisory lock) para deploys PaaS zero-downtime. */
+  lockProvider?: ((signal: AbortSignal) => Promise<AdvisoryLockHandle>) | undefined;
 }
 
 export interface WhatsAppSesion {
@@ -206,6 +209,21 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
   let actorPendiente: { id: string | null; username: string | null } | null = null;
   let versionPromise: Promise<WAVersion> | null = null;
   let waVersionActual: WAVersion | null = null;
+  let lockHandle: AdvisoryLockHandle | null = null;
+  let lockAbort: AbortController | null = null;
+
+  const asegurarLock = async (): Promise<void> => {
+    if (options.lockProvider === undefined || lockHandle !== null) return;
+    lockAbort?.abort();
+    const controller = new AbortController();
+    lockAbort = controller;
+    const handle = await options.lockProvider(controller.signal);
+    if (deteniendo || controller.signal.aborted) {
+      await handle.release().catch(() => undefined);
+      return;
+    }
+    lockHandle = handle;
+  };
 
   const limitador: Limitador = createLimitador({
     minIntervalMs: config.WHATSAPP_SEND_MIN_INTERVAL_MS,
@@ -667,6 +685,7 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
     qrExpiraEn = null;
     pairingCode = null;
     pairingPorCodigo = input.metodo === 'codigo';
+    await asegurarLock();
     await conectar(true);
     if (socket === null) {
       throw new ServiceUnavailableError('No se pudo abrir el socket de WhatsApp');
@@ -712,6 +731,7 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
     estadoActual = 'sin_vincular';
     const auth = await getAuth();
     if (await auth.hasCreds()) {
+      await asegurarLock();
       await conectar();
     } else {
       await persistir();
@@ -787,7 +807,18 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
         ) {
           estadoActual = 'conectando';
         }
-        await conectar();
+        if (options.lockProvider !== undefined) {
+          // En PaaS zero-downtime esperamos el bloqueo en segundo plano para no retrasar `/health`.
+          void asegurarLock()
+            .then(async () => {
+              if (!deteniendo) await conectar();
+            })
+            .catch((error: unknown) => {
+              if (!deteniendo) avisarError(error, 'whatsapp_advisory_lock');
+            });
+        } else {
+          await conectar();
+        }
       } else {
         estadoActual = 'sin_vincular';
         await persistir();
@@ -796,8 +827,13 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
 
     detener: async () => {
       deteniendo = true;
+      lockAbort?.abort();
+      lockAbort = null;
       limpiarTemporizadores();
       await cerrarSocket();
+      const handle = lockHandle;
+      lockHandle = null;
+      await handle?.release().catch(() => undefined);
       estadoActual = 'desactivado';
       iniciado = false;
       await persistir();

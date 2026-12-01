@@ -104,11 +104,61 @@ const headersOf = (request: FastifyRequest): Readonly<Record<string, string | un
   return headers;
 };
 
+const createWhatsappHelpers = (services: NotificationsServices) => {
+  const { canales } = services;
+
+  const sesionWhatsApp = async () => {
+    if (canales.whatsapp === null) {
+      await services.recargarCanales?.({ forzar: true }).catch(() => undefined);
+    }
+    if (canales.whatsapp === null) {
+      throw new NotFoundError(
+        'El canal WhatsApp no está activo. Enciéndelo en Configuración → Canales y guarda los cambios para vincularlo.',
+      );
+    }
+    return canales.whatsapp;
+  };
+
+  const vistaWhatsApp = async (): Promise<WhatsAppSessionView> => {
+    if (canales.whatsapp === null) {
+      await services.recargarCanales?.({ forzar: true }).catch(() => undefined);
+    }
+    if (canales.whatsapp !== null) return canales.whatsapp.vista();
+    return {
+      estado: 'desactivado',
+      numero: null,
+      nombre: null,
+      qrDataUrl: null,
+      qrRaw: null,
+      qrExpiraEn: null,
+      pairingCode: null,
+      conectadoDesde: null,
+      ultimaDesconexion: null,
+      motivo: 'El canal WhatsApp no está activo en este momento',
+      baileysVersion: leerVersionBaileys(),
+      waVersion: null,
+    };
+  };
+
+  const actorDe = (request: FastifyRequest) => {
+    const id = request.headers['x-user-id'];
+    const username = request.headers['x-user-username'];
+    return {
+      id: typeof id === 'string' ? id : null,
+      username: typeof username === 'string' ? username : null,
+    };
+  };
+
+  return { sesionWhatsApp, vistaWhatsApp, actorDe };
+};
+
 export const registerNotificationRoutes = (
   app: FastifyInstance,
   services: NotificationsServices,
+  options: { includeInternal?: boolean } = {},
 ): void => {
   const { db, config, canales } = services;
+  const { sesionWhatsApp, vistaWhatsApp, actorDe } = createWhatsappHelpers(services);
   const read = requirePermission('scheduling:read');
   const notify = requirePermission('scheduling:notify');
   /** Sesión de WhatsApp (QR/cierre): solo el admin, igual que los canales. */
@@ -400,48 +450,7 @@ export const registerNotificationRoutes = (
    * recarga de los canales antes de rendirse: el admin pudo acabar de guardar el
    * interruptor en el panel y el sondeo periódico aún no lo ha visto.
    */
-  const sesionWhatsApp = async () => {
-    if (canales.whatsapp === null) {
-      await services.recargarCanales?.({ forzar: true }).catch(() => undefined);
-    }
-    if (canales.whatsapp === null) {
-      throw new NotFoundError(
-        'El canal WhatsApp no está activo. Enciéndelo en Configuración → Canales y guarda los cambios para vincularlo.',
-      );
-    }
-    return canales.whatsapp;
-  };
-
-  /** La vista de la sesión; `desactivado` cuando el proveedor Baileys no está en marcha. */
-  const vistaWhatsApp = async (): Promise<WhatsAppSessionView> => {
-    if (canales.whatsapp === null) {
-      await services.recargarCanales?.({ forzar: true }).catch(() => undefined);
-    }
-    if (canales.whatsapp !== null) return canales.whatsapp.vista();
-    return {
-      estado: 'desactivado',
-      numero: null,
-      nombre: null,
-      qrDataUrl: null,
-      qrRaw: null,
-      qrExpiraEn: null,
-      pairingCode: null,
-      conectadoDesde: null,
-      ultimaDesconexion: null,
-      motivo: 'El canal WhatsApp no está activo en este momento',
-      baileysVersion: leerVersionBaileys(),
-      waVersion: null,
-    };
-  };
-
-  const actorDe = (request: FastifyRequest) => {
-    const id = request.headers['x-user-id'];
-    const username = request.headers['x-user-username'];
-    return {
-      id: typeof id === 'string' ? id : null,
-      username: typeof username === 'string' ? username : null,
-    };
-  };
+  // Helpers de WhatsApp compartidos vía createWhatsappHelpers(services) arriba.
 
   /**
    * **Sesión de WhatsApp** (ADR 0073): vincular con QR o código, ver el estado,
@@ -536,6 +545,25 @@ export const registerNotificationRoutes = (
 
   app.get('/api/v1/notifications/webhook/:canal', atenderWebhook);
   app.post('/api/v1/notifications/webhook/:canal', atenderWebhook);
+
+  if (options.includeInternal !== false) {
+    registerNotificationInternalRoutes(app, services);
+  }
+};
+
+export const registerNotificationPublicRoutes = (
+  app: FastifyInstance,
+  services: NotificationsServices,
+): void => {
+  registerNotificationRoutes(app, services, { includeInternal: false });
+};
+
+export const registerNotificationInternalRoutes = (
+  app: FastifyInstance,
+  services: NotificationsServices,
+): void => {
+  const { db, config, canales } = services;
+  const { sesionWhatsApp, vistaWhatsApp, actorDe } = createWhatsappHelpers(services);
 
   // ── Rutas internas (solo entre servicios, con el secreto compartido) ──
   app.addHook('onRequest', async (request) => {

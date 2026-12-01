@@ -1,14 +1,18 @@
+import { timingSafeEqual } from 'node:crypto';
+
 import type {
   ChannelAdapter,
   ChannelCapabilities,
   InboundMessage,
   OutboundMessage,
   SendResult,
+  WebhookRequest,
+  WebhookResponse,
 } from '@odontocrm/contracts';
 import { toMenuCommands } from '@odontocrm/contracts';
 
 import type { NotificationsConfig } from '../config.js';
-import { telegramMode } from '../config.js';
+import { telegramMode, telegramTransport } from '../config.js';
 import type { TelegramUpdate } from './telegram-api.js';
 import {
   createHttpTransport,
@@ -64,6 +68,23 @@ export const toInbound = (update: TelegramUpdate): InboundMessage | null => {
   };
 };
 
+const safeSecretEquals = (left: string, right: string): boolean => {
+  const a = Buffer.from(left, 'utf8');
+  const b = Buffer.from(right, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
+const headerValue = (
+  headers: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string | undefined => {
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) return v;
+  }
+  return undefined;
+};
+
 export const createTelegramAdapter = (options: TelegramAdapterOptions): ChannelAdapter => {
   const { config } = options;
   const transport =
@@ -72,29 +93,63 @@ export const createTelegramAdapter = (options: TelegramAdapterOptions): ChannelA
       ? createSimulatedTransport()
       : createHttpTransport(config, config.TELEGRAM_BOT_TOKEN));
 
+  const transportMode = telegramTransport(config);
   let entregar: ((entrante: InboundMessage) => Promise<void>) | null = null;
   let offset = 0;
   let running = false;
   let stopping = false;
 
+  const processUpdate = async (update: TelegramUpdate): Promise<void> => {
+    const inbound = toInbound(update);
+    if (inbound === null) return;
+    // El botón se acusa en el canal: es un detalle de Telegram, no del núcleo.
+    if (update.callback_query !== undefined) {
+      await transport.answerCallbackQuery(update.callback_query.id).catch(() => undefined);
+    }
+    // El núcleo decide si es duplicado (idempotencia por eventoId).
+    if (entregar !== null) await entregar(inbound);
+  };
+
   const cycle = async (): Promise<void> => {
     const updates = await transport.getUpdates(offset, config.TELEGRAM_POLL_TIMEOUT_SECONDS);
     for (const update of updates) {
       offset = update.update_id + 1;
-      const inbound = toInbound(update);
-      if (inbound === null) continue;
-      // El botón se acusa en el canal: es un detalle de Telegram, no del núcleo.
-      if (update.callback_query !== undefined) {
-        await transport.answerCallbackQuery(update.callback_query.id).catch(() => undefined);
-      }
-      // El núcleo decide si es duplicado (idempotencia por eventoId).
-      if (entregar !== null) await entregar(inbound);
+      await processUpdate(update);
     }
   };
+
+  const webhook =
+    transportMode === 'webhook'
+      ? async (peticion: WebhookRequest): Promise<WebhookResponse> => {
+          if (peticion.metodo !== 'POST') {
+            return { estado: 405, cuerpo: 'method_not_allowed', contentType: 'text/plain' };
+          }
+          const expectedSecret = config.TELEGRAM_WEBHOOK_SECRET;
+          const providedSecret = headerValue(peticion.headers, 'x-telegram-bot-api-secret-token');
+          if (
+            expectedSecret === undefined ||
+            providedSecret === undefined ||
+            !safeSecretEquals(providedSecret, expectedSecret)
+          ) {
+            return { estado: 403, cuerpo: 'forbidden', contentType: 'text/plain' };
+          }
+
+          const update = peticion.json as TelegramUpdate | undefined;
+          if (
+            update !== undefined &&
+            typeof update === 'object' &&
+            typeof update.update_id === 'number'
+          ) {
+            await processUpdate(update);
+          }
+          return { estado: 200, cuerpo: 'ok', contentType: 'text/plain' };
+        }
+      : undefined;
 
   return {
     id: 'telegram',
     capacidades: TELEGRAM_CAPABILITIES,
+    ...(webhook === undefined ? {} : { webhook }),
 
     iniciar: async (handler) => {
       entregar = handler;
@@ -111,6 +166,23 @@ export const createTelegramAdapter = (options: TelegramAdapterOptions): ChannelA
         await transport.setChatMenuButton();
       } catch (error) {
         options.onError?.(error);
+      }
+
+      if (transportMode === 'webhook') {
+        if (
+          config.TELEGRAM_WEBHOOK_URL !== undefined &&
+          config.TELEGRAM_WEBHOOK_SECRET !== undefined
+        ) {
+          try {
+            await transport.setWebhook?.(
+              config.TELEGRAM_WEBHOOK_URL,
+              config.TELEGRAM_WEBHOOK_SECRET,
+            );
+          } catch (error) {
+            options.onError?.(error);
+          }
+        }
+        return;
       }
 
       if (running || stopping) return;

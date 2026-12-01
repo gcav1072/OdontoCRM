@@ -85,3 +85,92 @@ describe('menú de comandos de Telegram', () => {
     expect((avisos[0] as Error).message).toBe('Telegram no responde');
   });
 });
+
+describe('transporte webhook de Telegram', () => {
+  const configWebhook = () =>
+    loadNotificationsConfig({
+      ...baseEnv,
+      TELEGRAM_MODE: 'real',
+      TELEGRAM_BOT_TOKEN: '1234567890:token-de-prueba-para-webhook',
+      TELEGRAM_TRANSPORT: 'webhook',
+      TELEGRAM_WEBHOOK_URL: 'https://clinica.onrender.com/api/v1/notifications/webhook/telegram',
+      TELEGRAM_WEBHOOK_SECRET: 'secreto-webhook-muy-seguro-2026',
+    });
+
+  it('registra setWebhook al iniciar y no inicia getUpdates', async () => {
+    let webhookRegistered: { url: string; secret: string } | null = null;
+    let polled = 0;
+
+    const transport: TelegramTransport = {
+      ...createSimulatedTransport(),
+      setWebhook: async (url, secret) => {
+        webhookRegistered = { url, secret };
+      },
+      getUpdates: async () => {
+        polled += 1;
+        return [];
+      },
+    };
+
+    const adapter = createTelegramAdapter({ config: configWebhook(), transport });
+    await adapter.iniciar(async () => undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    await adapter.detener();
+
+    expect(webhookRegistered).toEqual({
+      url: 'https://clinica.onrender.com/api/v1/notifications/webhook/telegram',
+      secret: 'secreto-webhook-muy-seguro-2026',
+    });
+    expect(polled).toBe(0);
+    expect(adapter.webhook).toBeTypeOf('function');
+  });
+
+  it('valida el secreto del webhook y entrega actualizaciones al núcleo', async () => {
+    const transport = createSimulatedTransport();
+    const adapter = createTelegramAdapter({ config: configWebhook(), transport });
+    const recibidos: unknown[] = [];
+    await adapter.iniciar(async (entrante) => {
+      recibidos.push(entrante);
+    });
+
+    const getRes = await adapter.webhook!({
+      metodo: 'GET',
+      query: {},
+      headers: {},
+      rawBody: '',
+      json: undefined,
+    });
+    expect(getRes.estado).toBe(405);
+
+    const badSecretRes = await adapter.webhook!({
+      metodo: 'POST',
+      query: {},
+      headers: { 'x-telegram-bot-api-secret-token': 'incorrecto' },
+      rawBody: '{}',
+      json: { update_id: 1, message: { message_id: 10, chat: { id: 99 }, text: 'hola' } },
+    });
+    expect(badSecretRes.estado).toBe(403);
+    expect(recibidos).toHaveLength(0);
+
+    const okRes = await adapter.webhook!({
+      metodo: 'POST',
+      query: {},
+      headers: { 'x-telegram-bot-api-secret-token': 'secreto-webhook-muy-seguro-2026' },
+      rawBody: '{}',
+      json: {
+        update_id: 2,
+        message: {
+          message_id: 11,
+          chat: { id: 99 },
+          from: { id: 99, username: 'pac' },
+          text: 'hola',
+        },
+      },
+    });
+    expect(okRes.estado).toBe(200);
+    expect(recibidos).toHaveLength(1);
+    expect(recibidos[0]).toMatchObject({ canal: 'telegram', direccion: '99', texto: 'hola' });
+
+    await adapter.detener();
+  });
+});

@@ -95,6 +95,10 @@ export interface TelegramTransport {
   setChatMenuButton: () => Promise<void>;
   /** El menú que Telegram tiene registrado ahora mismo (para comprobarlo). */
   getMyCommands: () => Promise<MenuCommand[]>;
+  /** Registra el webhook HTTPS para recibir actualizaciones en modo PaaS. */
+  setWebhook?: (url: string, secretToken: string) => Promise<void>;
+  /** Elimina cualquier webhook registrado para volver a `getUpdates`. */
+  deleteWebhook?: () => Promise<void>;
 }
 
 const callApi = async <T>(
@@ -231,6 +235,18 @@ export const createHttpTransport = (
     const commands = await callApi<MenuCommand[]>(config, token, 'getMyCommands');
     return commands.map(({ command, description }) => ({ command, description }));
   },
+
+  setWebhook: async (url, secretToken) => {
+    await callApi(config, token, 'setWebhook', {
+      url,
+      secret_token: secretToken,
+      allowed_updates: ['message', 'callback_query'],
+    });
+  },
+
+  deleteWebhook: async () => {
+    await callApi(config, token, 'deleteWebhook', { drop_pending_updates: false });
+  },
 });
 
 /**
@@ -284,6 +300,10 @@ export const createSimulatedTransport = (): TelegramTransport => {
     setChatMenuButton: async () => undefined,
 
     getMyCommands: async () => menu.map(({ command, description }) => ({ command, description })),
+
+    setWebhook: async () => undefined,
+
+    deleteWebhook: async () => undefined,
   };
 };
 

@@ -1,3 +1,4 @@
+import type { AdvisoryLockHandle } from '@odontocrm/db';
 import type { ChannelAdapter, InboundMessage } from '@odontocrm/contracts';
 import { testModeEnabled } from '@odontocrm/kernel';
 
@@ -44,6 +45,8 @@ export interface CreateChannelAdaptersOptions {
   db?: NotificationsDb;
   alertas?: AdminAlerter | null;
   makeSocket?: MakeWhatsAppSocket;
+  /** Bloqueo exclusivo opcional para despliegues PaaS zero-downtime (Baileys). */
+  whatsappLockProvider?: (signal: AbortSignal) => Promise<AdvisoryLockHandle>;
 }
 
 /**
@@ -68,18 +71,17 @@ export const createChannelAdapters = (
   const proveedorWhatsApp = whatsappMode(config);
   const firmaWhatsApp = whatsappSignature(config);
 
-  const adapters: ChannelAdapter[] = [
-    createTelegramAdapter({
-      config,
-      transport,
-      ...(options.onAviso === undefined
-        ? {}
-        : { onError: (error) => options.onAviso?.(error, 'menu_de_comandos') }),
-    }),
-  ];
+  const telegramAdapter = createTelegramAdapter({
+    config,
+    transport,
+    ...(options.onAviso === undefined
+      ? {}
+      : { onError: (error) => options.onAviso?.(error, 'menu_de_comandos') }),
+  });
+  const adapters: ChannelAdapter[] = [telegramAdapter];
 
   let whatsapp: WhatsAppSesion | null = null;
-  let webhooks: ChannelAdapter[] = [];
+  let webhooks: ChannelAdapter[] = telegramAdapter.webhook === undefined ? [] : [telegramAdapter];
   const reutilizar =
     proveedorWhatsApp === 'baileys' &&
     options.previous !== undefined &&
@@ -101,6 +103,9 @@ export const createChannelAdapters = (
       db: options.db,
       alertas: options.alertas ?? null,
       ...(options.makeSocket === undefined ? {} : { makeSocket: options.makeSocket }),
+      ...(options.whatsappLockProvider === undefined
+        ? {}
+        : { lockProvider: options.whatsappLockProvider }),
       onError: (error, contexto) => options.onAviso?.(error, contexto),
     });
     whatsapp = canal.sesion;
@@ -114,7 +119,7 @@ export const createChannelAdapters = (
         ...(options.onError === undefined ? {} : { onError: options.onError }),
       });
       adapters.push(adaptador);
-      webhooks = [adaptador];
+      webhooks = [...webhooks, adaptador];
     }
   }
 
