@@ -1,3 +1,4 @@
+export * from './advisory-lock.js';
 export * from './boss.js';
 export * from './client.js';
 export * from './dead-letter-watcher.js';

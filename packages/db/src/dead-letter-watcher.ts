@@ -9,6 +9,7 @@ import {
   toDeadLetterRecord,
   type DeadLetterRecord,
 } from './dead-letter.js';
+import { resolvePgSsl, type PgSslMode } from './pool.js';
 
 /**
  * **Vigilante de la cola de descarte**: convierte los eventos perdidos en algo que se puede
@@ -40,6 +41,8 @@ export interface StartDeadLetterWatcherOptions {
   onDeadLetter: (record: DeadLetterRecord, esNuevo: boolean) => Promise<void> | void;
   /** Fallo al leer o escribir el registro: se registra, no tumba el servicio. */
   onError?: (error: unknown) => void;
+  sslMode?: PgSslMode | undefined;
+  sslRejectUnauthorized?: boolean | undefined;
 }
 
 export interface DeadLetterWatcher {
@@ -53,10 +56,15 @@ export interface DeadLetterWatcher {
 export const startDeadLetterWatcher = async (
   options: StartDeadLetterWatcherOptions,
 ): Promise<DeadLetterWatcher> => {
+  const ssl = resolvePgSsl(options.connectionString, {
+    sslMode: options.sslMode,
+    rejectUnauthorized: options.sslRejectUnauthorized,
+  });
   const pool = new pg.Pool({
     connectionString: options.connectionString,
     application_name: options.applicationName,
     max: 1,
+    ...(ssl === undefined ? {} : { ssl }),
   });
   // Un error de una conexión inactiva no debe tumbar el proceso (mismo criterio que el
   // pool de los servicios).
@@ -201,6 +209,10 @@ export const startAlertingDeadLetterWatcher = async (
     boss: options.boss,
     connectionString: options.connectionString,
     applicationName: options.applicationName,
+    ...(options.sslMode === undefined ? {} : { sslMode: options.sslMode }),
+    ...(options.sslRejectUnauthorized === undefined
+      ? {}
+      : { sslRejectUnauthorized: options.sslRejectUnauthorized }),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
     onDeadLetter: async (record, esNuevo) => {
       options.onRecorded?.(record);

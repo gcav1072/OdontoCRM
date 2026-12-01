@@ -2,6 +2,8 @@ import { PgBoss, type JobWithMetadata, type WorkOptions } from 'pg-boss';
 
 import { DOMAIN_EVENTS_QUEUE, type DomainEvent } from '@odontocrm/events';
 
+import { resolvePgSsl, type PgSslMode } from './pool.js';
+
 export { DOMAIN_EVENTS_QUEUE };
 export type { DomainEvent };
 
@@ -11,19 +13,28 @@ export interface CreateBossOptions {
   schema?: string;
   maxConnections?: number;
   applicationName?: string;
+  sslMode?: PgSslMode | undefined;
+  sslRejectUnauthorized?: boolean | undefined;
 }
 
 /**
  * Crea el cliente de `pg-boss`. Con el patrón outbox + cola sobre PostgreSQL no
  * hace falta RabbitMQ ni Redis: la cola vive en la misma base del servicio.
  */
-export const createBoss = (options: CreateBossOptions): PgBoss =>
-  new PgBoss({
+export const createBoss = (options: CreateBossOptions): PgBoss => {
+  const ssl = resolvePgSsl(options.connectionString, {
+    sslMode: options.sslMode,
+    rejectUnauthorized: options.sslRejectUnauthorized,
+  });
+
+  return new PgBoss({
     connectionString: options.connectionString,
     schema: options.schema ?? 'pgboss',
     max: options.maxConnections ?? 4,
     application_name: options.applicationName ?? 'odontocrm-events',
+    ...(ssl === undefined ? {} : { ssl }),
   });
+};
 
 /** Lo mínimo que necesita `startBoss` para arrancar (y poder probarse con un doble). */
 export interface StartableBoss {
