@@ -1,7 +1,21 @@
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { BRAND, logoMimeType, type BrandFonts } from '@odontocrm/contracts';
+
+const KERNEL_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+
+const readAssetFile = async (path: string): Promise<Buffer> => {
+  try {
+    return await readFile(resolve(path));
+  } catch (error) {
+    if (!isAbsolute(path)) {
+      return await readFile(resolve(KERNEL_REPO_ROOT, path));
+    }
+    throw error;
+  }
+};
 
 /**
  * Lee una imagen del repositorio (el logo o la marca de agua del consultorio) y la
@@ -24,7 +38,7 @@ import { BRAND, logoMimeType, type BrandFonts } from '@odontocrm/contracts';
 export const readImageDataUri = async (path: string | null | undefined): Promise<string | null> => {
   if (path === null || path === undefined || path.trim() === '') return null;
   try {
-    const data = await readFile(resolve(path));
+    const data = await readAssetFile(path);
     return `data:${logoMimeType(path)};base64,${data.toString('base64')}`;
   } catch {
     return null;
@@ -37,7 +51,7 @@ const FONT_MIME = 'font/woff2';
 /** Un `.woff2` como `data:` URI, o `null` si el archivo no está. */
 export const readFontFileDataUri = async (path: string): Promise<string | null> => {
   try {
-    const data = await readFile(resolve(path));
+    const data = await readAssetFile(path);
     return `data:${FONT_MIME};base64,${data.toString('base64')}`;
   } catch {
     return null;

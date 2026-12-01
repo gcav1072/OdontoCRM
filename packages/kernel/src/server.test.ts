@@ -100,4 +100,23 @@ describe('manejo de errores', () => {
     expect(response.headers['content-type']).toContain('application/problem+json');
     expect(response.json()).toMatchObject({ status: 404, title: 'No encontrado' });
   });
+
+  it('respeta X-Forwarded-For cuando trustProxy está activo', async () => {
+    const app = buildServer({
+      service: 'prueba',
+      version: '0.1.0',
+      logLevel: 'silent',
+      trustProxy: true,
+    });
+    servers.push(app);
+    app.get('/ip', async (request) => ({ ip: request.ip }));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/ip',
+      headers: { 'x-forwarded-for': '203.0.113.42' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ip: '203.0.113.42' });
+  });
 });

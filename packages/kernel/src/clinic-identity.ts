@@ -84,6 +84,21 @@ export type LetterheadLookup = (username?: string | null) => Promise<LetterheadS
 export const IDENTIDAD_TTL_MS = 1_000;
 
 /**
+ * Cadencia del refresco periódico de identidad del consultorio. En local/on-prem
+ * vale `IDENTIDAD_TTL_MS` (1 s); en PaaS puede espaciarse con `IDENTITY_REFRESH_MS`
+ * (entre 1 s y 5 min) para no multiplicar llamadas HTTP internas en reposo.
+ */
+export const resolveIdentityRefreshMs = (
+  env: Record<string, string | undefined> = process.env,
+): number => {
+  const raw = env['IDENTITY_REFRESH_MS'];
+  if (raw === undefined || raw.trim() === '') return IDENTIDAD_TTL_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return IDENTIDAD_TTL_MS;
+  return Math.min(300_000, Math.max(IDENTIDAD_TTL_MS, Math.trunc(parsed)));
+};
+
+/**
  * Construye la lectura de la instantánea con caché y respaldo.
  *
  * Devuelve siempre una instantánea: si identity falla o no hay secreto configurado,

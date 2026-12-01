@@ -1,6 +1,11 @@
 import { PROBLEM_CONTENT_TYPE, type ProblemFieldError } from '@odontocrm/contracts';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, {
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyServerFactory,
+} from 'fastify';
 import { randomUUID } from 'node:crypto';
+import type { Server as HttpServer } from 'node:http';
 
 import { AppError, NotFoundError, toProblemDetails, ValidationError } from './errors.js';
 import { registerHealthRoutes, type HealthCheck } from './health.js';
@@ -15,6 +20,10 @@ export interface BuildServerOptions {
   production?: boolean;
   checks?: HealthCheck[];
   bodyLimitBytes?: number;
+  /** Confiar en cabeceras `X-Forwarded-*` cuando corre detrás de un proxy inverso (PaaS). */
+  trustProxy?: boolean | string | string[] | undefined;
+  /** Fábrica de servidor HTTP opcional (p. ej. socket loopback pre-asignado en PaaS). */
+  serverFactory?: FastifyServerFactory<HttpServer> | undefined;
 }
 
 const DEFAULT_BODY_LIMIT = 2 * 1024 * 1024;
@@ -51,7 +60,7 @@ const normalizeError = (error: FastifyError): AppError => {
 export const buildServer = (options: BuildServerOptions): FastifyInstance => {
   const production = options.production ?? false;
 
-  const app = Fastify({
+  const app = Fastify<HttpServer>({
     logger: buildLoggerOptions({
       service: options.service,
       level: options.logLevel,
@@ -59,7 +68,8 @@ export const buildServer = (options: BuildServerOptions): FastifyInstance => {
     }),
     genReqId: () => randomUUID(),
     bodyLimit: options.bodyLimitBytes ?? DEFAULT_BODY_LIMIT,
-    trustProxy: false,
+    trustProxy: options.trustProxy ?? false,
+    ...(options.serverFactory === undefined ? {} : { serverFactory: options.serverFactory }),
   });
 
   app.setErrorHandler((error: FastifyError, request, reply) => {

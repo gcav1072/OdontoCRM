@@ -75,11 +75,14 @@ const runCheck = async (check: HealthCheck, production: boolean): Promise<Health
   }
 };
 
+/** Evalúa un conjunto de chequeos de salud en paralelo con su tiempo límite y saneado. */
+export const evaluateHealthChecks = async (
+  checks: readonly HealthCheck[],
+  production = false,
+): Promise<HealthCheckResult[]> => Promise.all(checks.map((check) => runCheck(check, production)));
+
 const buildReport = async (options: HealthRoutesOptions): Promise<HealthReport> => {
-  const checks = options.checks ?? [];
-  const results = await Promise.all(
-    checks.map((check) => runCheck(check, options.production ?? false)),
-  );
+  const results = await evaluateHealthChecks(options.checks ?? [], options.production ?? false);
   const hasError = results.some((result) => result.status === 'error');
 
   return {

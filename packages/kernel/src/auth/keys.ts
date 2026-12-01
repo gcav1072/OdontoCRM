@@ -49,6 +49,46 @@ export const loadPublicKey = async (path: string): Promise<PublicKey> =>
   importPublicKeyPem(readFileSync(path, 'utf8'));
 
 /**
+ * Normaliza un PEM recibido desde una variable de entorno: acepta PEM directo,
+ * PEM en una sola línea con `\n` escapados o PEM codificado en base64.
+ */
+export const normalizePemInput = (value: string): string => {
+  const trimmed = value.trim();
+  if (trimmed.includes('-----BEGIN ')) {
+    return trimmed.replace(/\\n/g, '\n');
+  }
+  const decoded = Buffer.from(trimmed, 'base64').toString('utf8').trim();
+  if (decoded.includes('-----BEGIN ')) {
+    return decoded.replace(/\\n/g, '\n');
+  }
+  return trimmed.replace(/\\n/g, '\n');
+};
+
+/** Carga la clave privada desde variable de entorno (`pem`) o archivo (`path`). */
+export const loadPrivateKeyFromEnvOrPath = async (options: {
+  pem?: string | undefined;
+  path: string;
+}): Promise<PrivateKey> => {
+  const pem = options.pem?.trim();
+  if (pem !== undefined && pem !== '') {
+    return importPrivateKeyPem(normalizePemInput(pem));
+  }
+  return loadPrivateKey(options.path);
+};
+
+/** Carga la clave pública desde variable de entorno (`pem`) o archivo (`path`). */
+export const loadPublicKeyFromEnvOrPath = async (options: {
+  pem?: string | undefined;
+  path: string;
+}): Promise<PublicKey> => {
+  const pem = options.pem?.trim();
+  if (pem !== undefined && pem !== '') {
+    return importPublicKeyPem(normalizePemInput(pem));
+  }
+  return loadPublicKey(options.path);
+};
+
+/**
  * Token opaco de alta entropía (refresco, dispositivo kiosko, código de
  * vinculación). Solo se guarda su hash: si alguien lee la base, no puede usarlo.
  */
