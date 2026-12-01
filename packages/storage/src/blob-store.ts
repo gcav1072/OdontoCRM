@@ -31,16 +31,20 @@ export interface BlobStore {
   exists: (path: string) => Promise<boolean>;
   remove: (path: string) => Promise<void>;
   /**
-   * Ruta absoluta en disco.
+   * Ruta absoluta en disco (solo presente en el adaptador de disco local).
    *
    * ⚠️ Con el almacén **cifrado** el archivo en disco no es el contenido: quien necesite el
    * binario tiene que usar `read`. Se mantiene —y no se retira— porque hay cosas que sí
    * quieren la ruta: el re-cifrado (`tools/recifrar-almacen.mjs`) y el respaldo del
    * directorio entero.
    */
-  absolutePath: (path: string) => string;
+  absolutePath?: (path: string) => string;
   /** `true` si esta instancia cifra lo que escribe. */
   encrypted: () => boolean;
+}
+
+export interface DiskBlobStore extends BlobStore {
+  absolutePath: (path: string) => string;
 }
 
 const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
@@ -80,7 +84,7 @@ export interface DiskBlobStoreOptions {
   encryptionKey?: Buffer | undefined;
 }
 
-export const createDiskBlobStore = (options: DiskBlobStoreOptions): BlobStore => {
+export const createDiskBlobStore = (options: DiskBlobStoreOptions): DiskBlobStore => {
   const root = resolve(options.rootDir);
   const key = options.encryptionKey;
 
