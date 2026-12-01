@@ -1,0 +1,150 @@
+# =============================================================================
+# OdontoCRM — Render Blueprint (Opción A: Monolito Modular PaaS)
+#
+# Conecta este repositorio GitHub en Render (Blueprints → New Blueprint Instance).
+# Antes de desplegar, genera tus claves localmente con:
+#     npm run paas:keys
+# y completa las variables `sync: false` en el panel de Render.
+# Ver guía paso a paso en `infra/render/INSTALL.md`.
+# =============================================================================
+
+databases:
+  - name: odontocrm-db
+    plan: basic-256mb
+    postgresMajorVersion: '18'
+    databaseName: odontocrm
+    user: odontocrm
+
+envVarGroups:
+  - name: odontocrm-secrets
+    envVars:
+      - key: STORAGE_ENCRYPTION_KEY
+        sync: false
+      - key: JWT_PRIVATE_KEY_PEM
+        sync: false
+      - key: JWT_PUBLIC_KEY_PEM
+        sync: false
+      - key: INTERNAL_SERVICE_SECRET
+        sync: false
+      - key: SEED_PASSWORD_ADMIN
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PREFIX
+        value: odontocrm
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: ADMIN_TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ADMIN_TELEGRAM_CHAT_ID
+        sync: false
+
+services:
+  # ── Aplicación principal (Gateway + SPA + 9 módulos + Chromium compartido) ───
+  # `plan: standard` (2 GB RAM) recomendado para clínica en producción por PDF/Chromium;
+  # `starter` (512 MB) sirve para staging o clínicas sin emisión masiva simultánea.
+  - type: web
+    name: odontocrm
+    runtime: docker
+    dockerfilePath: ./infra/render/Dockerfile
+    dockerContext: .
+    plan: standard
+    autoDeploy: true
+    healthCheckPath: /health
+    preDeployCommand: node tools/paas-init.mjs
+    envVars:
+      - fromGroup: odontocrm-secrets
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TZ
+        value: America/Caracas
+      - key: TEST_MODE
+        value: 'false'
+      - key: ALLOW_TEST_MODE
+        value: 'false'
+      - key: PAAS_MODE
+        value: all
+      - key: TRUST_PROXY
+        value: 'true'
+      - key: COOKIE_SECURE
+        value: 'true'
+      - key: DATABASE_SSL
+        value: require
+      - key: DATABASE_SSL_REJECT_UNAUTHORIZED
+        value: 'false'
+      - key: DB_POOL_MAX_PER_MODULE
+        value: '3'
+      - key: EVENTS_POOL_MAX
+        value: '3'
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: PDF_IDLE_CLOSE_MS
+        value: '120000'
+      - key: IDENTITY_REFRESH_MS
+        value: '30000'
+      - key: TELEGRAM_MODE
+        value: auto
+      - key: TELEGRAM_TRANSPORT
+        value: webhook
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: odontocrm-db
+          property: connectionString
+
+  # ── Respaldo diario cifrado hacia R2/S3 (03:00 VET = 07:00 UTC) ──────────────
+  - type: cron
+    name: odontocrm-backup
+    runtime: docker
+    dockerfilePath: ./infra/render/Dockerfile
+    dockerContext: .
+    schedule: '0 7 * * *'
+    dockerCommand: node tools/paas-backup.mjs
+    envVars:
+      - fromGroup: odontocrm-secrets
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: America/Caracas
+      - key: DATABASE_SSL
+        value: require
+      - key: BACKUP_RETENTION_DAYS
+        value: '30'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: odontocrm-db
+          property: connectionString
+
+  # ── Vigilancia periódica cada 15 minutos (outbox, DLQ y /health) ─────────────
+  - type: cron
+    name: odontocrm-alerts
+    runtime: docker
+    dockerfilePath: ./infra/render/Dockerfile
+    dockerContext: .
+    schedule: '*/15 * * * *'
+    dockerCommand: node tools/paas-alerts.mjs
+    envVars:
+      - fromGroup: odontocrm-secrets
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: America/Caracas
+      - key: DATABASE_SSL
+        value: require
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: odontocrm-db
+          property: connectionString

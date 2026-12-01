@@ -1,0 +1,37 @@
+{
+  "name": "@odontocrm/paas",
+  "version": "1.2.2",
+  "private": true,
+  "description": "Monolito modular PaaS (Render + GitHub): gateway, SPA y los 9 contextos en un solo proceso",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -b",
+    "start": "node --env-file-if-exists=../../.env dist/index.js"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.3.1",
+    "@fastify/helmet": "^13.0.2",
+    "@fastify/rate-limit": "^11.2.1",
+    "@fastify/static": "^8.3.0",
+    "@odontocrm/billing": "^1.2.2",
+    "@odontocrm/clinical": "^1.2.2",
+    "@odontocrm/contracts": "^1.2.2",
+    "@odontocrm/db": "^1.2.2",
+    "@odontocrm/events": "^1.2.2",
+    "@odontocrm/gateway": "^1.2.2",
+    "@odontocrm/identity": "^1.2.2",
+    "@odontocrm/kernel": "^1.2.2",
+    "@odontocrm/notifications": "^1.2.2",
+    "@odontocrm/odontogram": "^1.2.2",
+    "@odontocrm/patients": "^1.2.2",
+    "@odontocrm/pdf": "^1.2.2",
+    "@odontocrm/reporting": "^1.2.2",
+    "@odontocrm/scheduling": "^1.2.2",
+    "@odontocrm/screens": "^1.2.2",
+    "@odontocrm/storage": "^1.2.2",
+    "fastify": "^5.12.7",
+    "pg-boss": "^12.38.0",
+    "zod": "^4.6.7"
+  }
+}

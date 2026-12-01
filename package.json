@@ -13,6 +13,7 @@
     "packages/events",
     "packages/db",
     "packages/kernel",
+    "packages/pdf",
     "packages/storage",
     "packages/testing",
     "packages/ui",
@@ -26,6 +27,7 @@
     "services/reporting",
     "services/billing",
     "apps/gateway",
+    "apps/paas",
     "apps/web"
   ],
   "scripts": {
@@ -84,6 +86,12 @@
     "start:reporting": "node --env-file-if-exists=.env --env-file-if-exists=services/reporting/.env services/reporting/dist/index.js",
     "start:billing": "node --env-file-if-exists=.env --env-file-if-exists=services/billing/.env services/billing/dist/index.js",
     "start:gateway": "node --env-file-if-exists=.env --env-file-if-exists=apps/gateway/.env apps/gateway/dist/index.js",
+    "start:paas": "node --env-file-if-exists=.env apps/paas/dist/index.js",
+    "paas:init": "node --env-file-if-exists=.env tools/paas-init.mjs",
+    "paas:keys": "node tools/paas-keys.mjs",
+    "paas:backup": "node --env-file-if-exists=.env tools/paas-backup.mjs",
+    "paas:alerts": "node --env-file-if-exists=.env tools/paas-alerts.mjs",
+    "paas:check": "node tools/plantillas-paas.mjs",
     "lint": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -132,7 +140,7 @@
     "seed:test": "node tools/seed-test.mjs",
     "seed:reset": "node tools/seed-test.mjs --reset",
     "seed:verify": "node tools/seed-verify.mjs",
-    "verify": "npm run check-secrets && npm run fedora:check && npm run windows:check && npm run lint && npm run format:check && npm run typecheck && npm run build && npm run test",
+    "verify": "npm run check-secrets && npm run fedora:check && npm run windows:check && npm run paas:check && npm run lint && npm run format:check && npm run typecheck && npm run build && npm run test",
     "fedora:check": "node tools/plantillas-fedora.mjs",
     "windows:check": "node tools/scripts-windows.mjs"
   },

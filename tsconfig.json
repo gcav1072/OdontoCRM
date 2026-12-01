@@ -5,6 +5,7 @@
     { "path": "packages/events" },
     { "path": "packages/db" },
     { "path": "packages/kernel" },
+    { "path": "packages/pdf" },
     { "path": "packages/storage" },
     { "path": "packages/testing" },
     { "path": "services/identity" },
@@ -16,6 +17,7 @@
     { "path": "services/odontogram" },
     { "path": "services/reporting" },
     { "path": "services/billing" },
-    { "path": "apps/gateway" }
+    { "path": "apps/gateway" },
+    { "path": "apps/paas" }
   ]
 }
