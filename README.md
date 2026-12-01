@@ -27,15 +27,15 @@ más adelante, fuera de ella por VPN.
 >
 > | Quiero… | Documento |
 > | :--- | :--- |
-> | **Instalar el servidor de la clínica** | `sudo bash infra/fedora/instalar/instalar.sh` (Fedora) o `powershell -ExecutionPolicy Bypass -File infra\windows\instalar\instalar.ps1` (Windows) y, para el detalle, [`INSTALL.md`](infra/fedora/INSTALL.md) §3-bis o [`infra/windows/INSTALL.md`](infra/windows/INSTALL.md) |
+> | **Instalar el servidor de la clínica** | `sudo bash infra/fedora/instalar/instalar.sh` (Fedora), `powershell -ExecutionPolicy Bypass -File infra\windows\instalar\instalar.ps1` (Windows) o Blueprint PaaS en [`infra/render/INSTALL.md`](infra/render/INSTALL.md) (Render), y para detalle on-prem [`INSTALL.md`](infra/fedora/INSTALL.md) §3-bis o [`infra/windows/INSTALL.md`](infra/windows/INSTALL.md) |
 > | **Poner mi consultorio, mi logo y mis colores** | [`docs/IDENTIDAD_Y_DATOS.md`](docs/IDENTIDAD_Y_DATOS.md) — datos del consultorio, marca y tema, en desarrollo y en producción |
-> | **Operar el sistema ya instalado** | [`infra/fedora/RUNBOOK.md`](infra/fedora/RUNBOOK.md) y [`infra/windows/RUNBOOK.md`](infra/windows/RUNBOOK.md) y [`docs/COMANDOS_PRODUCCION.md`](docs/COMANDOS_PRODUCCION.md) |
+> | **Operar el sistema ya instalado** | [`infra/fedora/RUNBOOK.md`](infra/fedora/RUNBOOK.md), [`infra/windows/RUNBOOK.md`](infra/windows/RUNBOOK.md), [`infra/render/RUNBOOK.md`](infra/render/RUNBOOK.md) y [`docs/COMANDOS_PRODUCCION.md`](docs/COMANDOS_PRODUCCION.md) |
 > | **Vender y emitir licencias** | [`docs/LICENCIAMIENTO.md`](docs/LICENCIAMIENTO.md) — prueba de 30 días, licencias mensual/trimestral/anual/vitalicia, activación y modo consulta |
 > | **Recuperar el servidor** (mudarlo o tras un fallo de disco) | [`docs/RECUPERACION.md`](docs/RECUPERACION.md) |
 > | **Usar el consultorio** (sin terminal) | [`docs/OPERACION_CLINICA.md`](docs/OPERACION_CLINICA.md) |
 > | **Conectar tablets, móviles y TVs** | [`docs/CERTIFICADO_EN_LOS_EQUIPOS.md`](docs/CERTIFICADO_EN_LOS_EQUIPOS.md) |
 > | **Desarrollar** | este README y [`docs/COMANDOS.md`](docs/COMANDOS.md) |
-> | **Entender las decisiones** | [`docs/adr/`](docs/adr/README.md) (75 ADRs) y [`docs/PLAN_MAESTRO_FASES.md`](docs/PLAN_MAESTRO_FASES.md) |
+> | **Entender las decisiones** | [`docs/adr/`](docs/adr/README.md) (78 ADRs) y [`docs/PLAN_MAESTRO_FASES.md`](docs/PLAN_MAESTRO_FASES.md) |
 > | **Ver qué se probó y con qué evidencia** | [`infra/fedora/INSTALL.md` §20](infra/fedora/INSTALL.md) y [`docs/REVISION_SEGURIDAD_FASE_10.md`](docs/REVISION_SEGURIDAD_FASE_10.md) |
 > | **Avisar y confirmar citas** | [`docs/OPERACION_CLINICA.md`](docs/OPERACION_CLINICA.md) §8 y [ADR 0052](docs/adr/0052-confirmacion-de-citas-por-el-paciente.md) |
 
@@ -55,8 +55,8 @@ más adelante, fuera de ella por VPN.
 
 > **¿Es el servidor de la clínica y no una máquina de desarrollo?** Entonces esto no es lo
 > que buscas: en una PC nueva, **un solo comando** hace todo (máquina, bases, usuarios,
-> despliegue, TLS, firewall, respaldos y el nombre para los equipos). Hay **dos destinos
-> soportados** ([ADR 0050](docs/adr/0050-windows-segundo-destino-de-produccion.md)):
+> despliegue, TLS, firewall, respaldos y el nombre para los equipos). Hay **tres destinos
+> soportados**: Fedora ([ADR 0001](docs/adr/0001-infraestructura-nativa.md)), Windows ([ADR 0050](docs/adr/0050-windows-segundo-destino-de-produccion.md)) y PaaS en **Render + GitHub** ([ADR 0078](docs/adr/0078-paas-monolito-modular-render.md)):
 >
 > ```bash
 > # Fedora:
@@ -154,6 +154,7 @@ La lista completa (con flags, requisitos, variables de entorno y problemas típi
 | `npm run e2e:clinica` | **La aceptación completa**: los 11 pasos del día de la clínica encadenados, con `--sin-bot` si no hay token |
 | `npm run db:reset` | **Borra todo** y deja el sistema listo para usar (bases migradas + usuarios); solo en desarrollo |
 | `npm run fedora:check` | Comprueba que las plantillas del despliegue Fedora no se quedaron atrás respecto al código |
+| `npm run paas:check` | Comprueba que el Blueprint de Render, Dockerfile y scripts PaaS no se quedaron atrás |
 | `npm run check:responsive` | Mide el desbordamiento y los solapes de la interfaz en 320/768/1024/1366/1920 con Chromium (necesita la pila en pie) |
 | `npm run reports:latencia` | Llena el read model con 10.000 citas y mide los seis reportes (criterio: < 2 s cada uno) |
 | `npm run db:reset -- --yes` | **Empezar de cero**: borra las 9 bases y `storage/`, y deja todo migrado y sembrado (solo consola; sin `--yes` no borra nada) |
@@ -169,15 +170,19 @@ Antes de cerrar cualquier fase, `npm run verify` debe pasar en verde, además de
 
 ```
 apps/gateway          API Gateway: proxy por recurso, CORS, límite de peticiones
+apps/paas             Monolito modular para PaaS (Render + GitHub): gateway, SPA y 9 módulos
 apps/web              SPA de React (Fase 1)
 assets/clinic         Logo de respaldo (opcional) y las fuentes (.woff2) de los imprimibles
 packages/contracts    Enums, estados, DTOs, utilidades puras, la marca y la semilla del consultorio
 packages/events       Catálogo de eventos de dominio y sobre validado con Zod
 packages/db           Pool PostgreSQL, Drizzle, migraciones, outbox y pg-boss
 packages/kernel       Config validada, logger censurado, errores RFC 7807, /health y /ready
+packages/pdf          Navegador Chromium compartido con cierre por inactividad (PaaS)
+packages/storage      Almacén de binarios cifrado en disco o S3/R2
 packages/testing      Generador determinista y fábricas para el modo test
-services/<nombre>     Un servicio por contexto delimitado, con su propia base de datos
+services/<nombre>     Un servicio por contexto delimitado, con su propia base de datos (o esquema en PaaS)
 infra/db              Bootstrap de bases, roles y credenciales
+infra/render          Blueprint de Render, Dockerfile multi-stage y guías PaaS
 infra/windows         Instalación del servidor y operación en Windows
 infra/fedora          Instalación del servidor y operación en Fedora
 tools                 Scripts de apoyo (verificación de secretos, migraciones)
