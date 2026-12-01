@@ -54,7 +54,10 @@ const safeEquals = (left: string, right: string): boolean => {
  *    historia clínica al pintar el estado ([ADR 0035](../../../docs/adr/0035-datos-criticos-leidos-no-empujados.md));
  *    la ruta interna sigue disponible como respaldo.
  */
-export const registerScreenRoutes = (app: FastifyInstance, services: ScreensServices): void => {
+export const registerScreenPublicRoutes = (
+  app: FastifyInstance,
+  services: ScreensServices,
+): void => {
   const { db, config, broadcast, alertLookup, chairCatalog, clinicLookup } = services;
   const manage = requirePermission('screens:manage');
   const display = requirePermission('screens:display');
@@ -269,8 +272,15 @@ export const registerScreenRoutes = (app: FastifyInstance, services: ScreensServ
     };
     await abrirFlujo(request, reply, 'staff', listo);
   });
+};
 
-  /* ── Rutas internas (solo entre servicios, con el secreto compartido) ────── */
+/* ── Rutas internas (solo entre servicios, con el secreto compartido) ────── */
+
+export const registerScreenInternalRoutes = (
+  app: FastifyInstance,
+  services: ScreensServices,
+): void => {
+  const { db, config, broadcast, alertLookup, chairCatalog } = services;
 
   app.addHook('onRequest', async (request) => {
     if (!request.url.startsWith('/internal/')) return;
@@ -296,4 +306,9 @@ export const registerScreenRoutes = (app: FastifyInstance, services: ScreensServ
     broadcast.publicar('consultorio', estado);
     return reply.status(200).send({ actualizadas, estado });
   });
+};
+
+export const registerScreenRoutes = (app: FastifyInstance, services: ScreensServices): void => {
+  registerScreenPublicRoutes(app, services);
+  registerScreenInternalRoutes(app, services);
 };

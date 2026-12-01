@@ -1,4 +1,10 @@
-import { checkConnection, createDatabase, outboxEvents, type Database } from '@odontocrm/db';
+import {
+  checkConnection,
+  createDatabase,
+  outboxEvents,
+  type Database,
+  type PgSslMode,
+} from '@odontocrm/db';
 
 import type { ReportingConfig } from '../config.js';
 import * as domain from './schema.js';
@@ -24,12 +30,18 @@ export interface ReportingDatabaseHandle {
 
 export const createReportingDatabase = (
   config: Pick<ReportingConfig, 'DATABASE_URL' | 'DATABASE_POOL_MAX'>,
+  dbOptions: {
+    pgSchema?: string | undefined;
+    sslMode?: PgSslMode | undefined;
+    sslRejectUnauthorized?: boolean | undefined;
+  } = {},
 ): ReportingDatabaseHandle => {
   const handle = createDatabase({
     connectionString: config.DATABASE_URL,
     applicationName: 'odontocrm-reporting',
     schema: reportingSchema,
     maxConnections: config.DATABASE_POOL_MAX,
+    ...dbOptions,
   });
 
   return { db: handle.db, pool: handle.pool, close: handle.close };

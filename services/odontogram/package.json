@@ -5,6 +5,24 @@
   "description": "Odontograma FDI: captura por excepción, histórico de hallazgos y eventos",
   "type": "module",
   "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./module": {
+      "types": "./dist/module.d.ts",
+      "default": "./dist/module.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
+    },
+    "./db": {
+      "types": "./dist/db/client.d.ts",
+      "default": "./dist/db/client.js"
+    }
+  },
   "scripts": {
     "build": "tsc -b",
     "start": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/index.js",

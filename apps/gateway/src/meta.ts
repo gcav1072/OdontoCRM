@@ -16,7 +16,10 @@ import type { GatewayConfig } from './config.js';
  * rojo antes de que nadie inicie sesión (en la pantalla de acceso también tiene
  * que verse) y el tablero de estado de la Fase 10 para saber qué hay desplegado.
  */
-export const buildSystemMeta = (config: GatewayConfig, now: Date = new Date()): SystemMeta => ({
+export const buildSystemMeta = (
+  config: Pick<GatewayConfig, 'SERVICE_VERSION' | 'NODE_ENV' | 'TEST_MODE' | 'ALLOW_TEST_MODE'>,
+  now: Date = new Date(),
+): SystemMeta => ({
   service: 'gateway',
   version: config.SERVICE_VERSION,
   environment: config.NODE_ENV,

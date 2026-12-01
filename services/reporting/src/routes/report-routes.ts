@@ -46,7 +46,11 @@ const safeEquals = (left: string, right: string): boolean => {
  *  - **interno**: el refresco manual de las vistas y el diagnóstico del read model,
  *    protegidos con el token compartido (el gateway no los publica).
  */
-export const registerReportRoutes = (app: FastifyInstance, services: ReportingServices): void => {
+export const registerReportRoutes = (
+  app: FastifyInstance,
+  services: ReportingServices,
+  options: { includeInternal?: boolean } = {},
+): void => {
   const { db, config, pdf, letterheadLookup, brandLookup } = services;
   const read = requirePermission('reports:read');
   const clinical = requirePermission('reports:clinical');
@@ -152,6 +156,16 @@ export const registerReportRoutes = (app: FastifyInstance, services: ReportingSe
   );
 
   /* ── Rutas internas (solo entre servicios, con el secreto compartido) ────── */
+  if (options.includeInternal !== false) {
+    registerReportInternalRoutes(app, services);
+  }
+};
+
+export const registerReportInternalRoutes = (
+  app: FastifyInstance,
+  services: ReportingServices,
+): void => {
+  const { db, config } = services;
 
   app.addHook('onRequest', async (request) => {
     if (!request.url.startsWith('/internal/')) return;
@@ -176,4 +190,11 @@ export const registerReportRoutes = (app: FastifyInstance, services: ReportingSe
   app.get('/internal/v1/reporting/status', async (_request, reply) =>
     reply.status(200).send(await readModelStatus(db, config)),
   );
+};
+
+export const registerReportPublicRoutes = (
+  app: FastifyInstance,
+  services: ReportingServices,
+): void => {
+  registerReportRoutes(app, services, { includeInternal: false });
 };

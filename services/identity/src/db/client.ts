@@ -1,4 +1,4 @@
-import { createDatabase, type Database } from '@odontocrm/db';
+import { createDatabase, type Database, type PgSslMode } from '@odontocrm/db';
 import { outboxEvents } from '@odontocrm/db';
 
 import type { IdentityConfig } from '../config.js';
@@ -23,12 +23,18 @@ export interface IdentityDatabaseHandle {
 /** Abre el pool y el cliente de Drizzle del servicio de identidad. */
 export const createIdentityDatabase = (
   config: Pick<IdentityConfig, 'DATABASE_URL' | 'DATABASE_POOL_MAX'>,
+  dbOptions: {
+    pgSchema?: string | undefined;
+    sslMode?: PgSslMode | undefined;
+    sslRejectUnauthorized?: boolean | undefined;
+  } = {},
 ): IdentityDatabaseHandle => {
   const handle = createDatabase({
     connectionString: config.DATABASE_URL,
     applicationName: 'odontocrm-identity',
     schema: identitySchema,
     maxConnections: config.DATABASE_POOL_MAX,
+    ...dbOptions,
   });
 
   return { db: handle.db, pool: handle.pool, close: handle.close };
