@@ -1,14 +1,13 @@
-import { chromium, type Browser, type Page } from 'playwright';
+import { createSharedChromiumBrowser, type SharedChromiumBrowser } from '@odontocrm/pdf';
+import type { Page } from 'playwright';
 
 import { MIN_FIT_SCALE, fitToAvailable, mmToPx } from './fit-to-page.js';
 
 /**
  * El PDF del récipe, con Chromium ([ADR 0015](../../../docs/adr/0015-recipe-a5-en-pdf.md)).
  *
- * Un solo navegador por proceso, reutilizado entre récipes: arrancarlo cuesta más que
- * generar el PDF. Las páginas se abren de a una (una cola sencilla) porque el
- * consultorio emite pocos récipes y no merece la pena un grupo de navegadores; si
- * algún día hacen falta, la cola es el sitio donde cambiarlo.
+ * Un solo navegador por proceso (o compartido vía `sharedBrowser` en PaaS), reutilizado
+ * entre récipes: arrancarlo cuesta más que generar el PDF. Las páginas se abren de a una.
  */
 
 export interface PdfRendererOptions {
@@ -16,6 +15,8 @@ export interface PdfRendererOptions {
   executablePath?: string | undefined;
   /** Tope de tiempo para que el PDF salga. */
   timeoutMs: number;
+  /** Navegador compartido con cierre por inactividad (usado en PaaS). */
+  sharedBrowser?: SharedChromiumBrowser | undefined;
 }
 
 /** Márgenes del papel, en milímetros, cuando los fija el PDF y no la plantilla. */
@@ -156,118 +157,95 @@ const encajarEnLaHoja = async (page: Page, fit: PdfFitToPage): Promise<number> =
 };
 
 export const createPdfRenderer = (options: PdfRendererOptions): PdfRenderer => {
-  let browser: Browser | null = null;
-  /** Cola: encadena un render detrás del otro sin abrir dos páginas a la vez. */
-  let cola: Promise<unknown> = Promise.resolve();
-
-  const launch = async (): Promise<Browser> => {
-    if (browser !== null && browser.isConnected()) return browser;
-    browser = await chromium.launch({
-      headless: true,
-      // `--no-sandbox` es lo habitual en un servicio que corre como usuario de
-      // sistema en Linux (Fedora); en Windows no cambia nada.
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-      ...(options.executablePath === undefined ? {} : { executablePath: options.executablePath }),
+  const ownsBrowser = options.sharedBrowser === undefined;
+  const shared =
+    options.sharedBrowser ??
+    createSharedChromiumBrowser({
+      executablePath: options.executablePath,
+      idleCloseMs: 0,
     });
-    return browser;
-  };
 
-  const render = (html: string, opciones?: PdfRenderOptions): Promise<Buffer> => {
-    const tarea = async (): Promise<Buffer> => {
-      const instance = await launch();
-      const page = await instance.newPage();
-      try {
-        page.setDefaultTimeout(options.timeoutMs);
-        // Esquema de color EXPLÍCITO: el PDF es papel, no pantalla. Sin esto, un
-        // Chromium con preferencia oscura podría pintar la plantilla en oscuro (y
-        // con `printBackground` eso sale impreso). Medido en la Fase 10 con las
-        // páginas que imprime el navegador.
-        await page.emulateMedia({ colorScheme: 'light' });
-        await page.setContent(html, { waitUntil: 'load', timeout: options.timeoutMs });
-        // El evento `load` NO espera a que las `@font-face` se decodifiquen: sin esperar a
-        // `document.fonts.ready`, un récipe podía salir con la pila de respaldo (sans del
-        // sistema) si la fuente aún no había resuelto —el membrete con la letra equivocada—.
-        await page.evaluate(async () => {
-          // En la página (Chromium) existe `document.fonts`; el servicio compila sin la lib DOM.
-          const fuentes = (globalThis as { document?: { fonts?: { ready?: Promise<unknown> } } })
-            .document?.fonts;
-          await fuentes?.ready;
-        });
-        // El encaje se mide **después** de las fuentes: la misma tipografía con la que se
-        // va a componer el PDF es la que decide cuánto ocupa el documento.
-        const fit = opciones?.fitToPage;
-        // El récipe va en **carta apaisada** (`landscape: true`) con los márgenes de su
-        // `@page`. El dossier pide carta y márgenes explícitos (para que quepa el folio del
-        // pie).
-        const margen = opciones?.marginMm;
-        const parametros = {
-          format: opciones?.format ?? 'A5',
-          landscape: opciones?.landscape ?? false,
-          printBackground: true,
-          ...(margen === undefined
-            ? {}
-            : {
-                margin: {
-                  top: `${String(margen.top)}mm`,
-                  bottom: `${String(margen.bottom)}mm`,
-                  left: `${String(margen.left)}mm`,
-                  right: `${String(margen.right)}mm`,
-                },
-              }),
-          ...(opciones?.footerHtml === undefined
-            ? {}
-            : {
-                displayHeaderFooter: true,
-                headerTemplate: '<span></span>',
-                footerTemplate: opciones.footerHtml,
-              }),
-        } satisfies Parameters<Page['pdf']>[0];
+  const render = (html: string, opciones?: PdfRenderOptions): Promise<Buffer> =>
+    shared.withPage(options.timeoutMs, async (page) => {
+      // Esquema de color EXPLÍCITO: el PDF es papel, no pantalla. Sin esto, un
+      // Chromium con preferencia oscura podría pintar la plantilla en oscuro (y
+      // con `printBackground` eso sale impreso). Medido en la Fase 10 con las
+      // páginas que imprime el navegador.
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.setContent(html, { waitUntil: 'load', timeout: options.timeoutMs });
+      // El evento `load` NO espera a que las `@font-face` se decodifiquen: sin esperar a
+      // `document.fonts.ready`, un récipe podía salir con la pila de respaldo (sans del
+      // sistema) si la fuente aún no había resuelto —el membrete con la letra equivocada—.
+      await page.evaluate(async () => {
+        // En la página (Chromium) existe `document.fonts`; el servicio compila sin la lib DOM.
+        const fuentes = (globalThis as { document?: { fonts?: { ready?: Promise<unknown> } } })
+          .document?.fonts;
+        await fuentes?.ready;
+      });
+      // El encaje se mide **después** de las fuentes: la misma tipografía con la que se
+      // va a componer el PDF es la que decide cuánto ocupa el documento.
+      const fit = opciones?.fitToPage;
+      // El récipe va en **carta apaisada** (`landscape: true`) con los márgenes de su
+      // `@page`. El dossier pide carta y márgenes explícitos (para que quepa el folio del
+      // pie).
+      const margen = opciones?.marginMm;
+      const parametros = {
+        format: opciones?.format ?? 'A5',
+        landscape: opciones?.landscape ?? false,
+        printBackground: true,
+        ...(margen === undefined
+          ? {}
+          : {
+              margin: {
+                top: `${String(margen.top)}mm`,
+                bottom: `${String(margen.bottom)}mm`,
+                left: `${String(margen.left)}mm`,
+                right: `${String(margen.right)}mm`,
+              },
+            }),
+        ...(opciones?.footerHtml === undefined
+          ? {}
+          : {
+              displayHeaderFooter: true,
+              headerTemplate: '<span></span>',
+              footerTemplate: opciones.footerHtml,
+            }),
+      } satisfies Parameters<Page['pdf']>[0];
 
-        // Sin encaje, una sola composición: los demás documentos (dossier, cobros) no pagan
-        // ni la medición ni la comprobación.
-        if (fit === undefined) return await page.pdf(parametros);
+      // Sin encaje, una sola composición: los demás documentos (dossier, cobros) no pagan
+      // ni la medición ni la comprobación.
+      if (fit === undefined) return await page.pdf(parametros);
 
-        const escalaMedida = await encajarEnLaHoja(page, fit);
-        let pdf = await page.pdf(parametros);
+      const escalaMedida = await encajarEnLaHoja(page, fit);
+      let pdf = await page.pdf(parametros);
 
-        // **Blindaje**: la medida del navegador es una estimación —mide cajas, y Chromium
-        // pagina el flujo (una marca con `transform`, un elemento fuera de flujo, un
-        // membrete alto…)—. Lo que de verdad decide las hojas es el PDF compuesto, así que
-        // se **cuenta** y, si se pasa de `maxPages`, se aprieta la escala y se recompone
-        // hasta que quepa o hasta el tope de legibilidad. Así una marca modificada no puede
-        // dejar una segunda hoja.
-        let escala = escalaMedida;
-        const maxPaginas = fit.maxPages ?? 1;
-        const minimo = fit.minScale ?? MIN_FIT_SCALE;
-        for (
-          let intento = 0;
-          intento < MAX_FIT_ATTEMPTS && maxPaginas > 0 && countPdfPages(pdf) > maxPaginas;
-          intento += 1
-        ) {
-          if (escala <= minimo) break;
-          escala = Math.max(minimo, escala * FIT_STEP);
-          await aplicarEscala(page, fit.scaleVariable, escala);
-          pdf = await page.pdf(parametros);
-        }
-        return pdf;
-      } finally {
-        await page.close().catch(() => undefined);
+      // **Blindaje**: la medida del navegador es una estimación —mide cajas, y Chromium
+      // pagina el flujo (una marca con `transform`, un elemento fuera de flujo, un
+      // membrete alto…)—. Lo que de verdad decide las hojas es el PDF compuesto, así que
+      // se **cuenta** y, si se pasa de `maxPages`, se aprieta la escala y se recompone
+      // hasta que quepa o hasta el tope de legibilidad. Así una marca modificada no puede
+      // dejar una segunda hoja.
+      let escala = escalaMedida;
+      const maxPaginas = fit.maxPages ?? 1;
+      const minimo = fit.minScale ?? MIN_FIT_SCALE;
+      for (
+        let intento = 0;
+        intento < MAX_FIT_ATTEMPTS && maxPaginas > 0 && countPdfPages(pdf) > maxPaginas;
+        intento += 1
+      ) {
+        if (escala <= minimo) break;
+        escala = Math.max(minimo, escala * FIT_STEP);
+        await aplicarEscala(page, fit.scaleVariable, escala);
+        pdf = await page.pdf(parametros);
       }
-    };
-
-    const resultado = cola.then(tarea, tarea);
-    // La cola no se rompe porque un récipe falle: el siguiente vuelve a intentarlo.
-    cola = resultado.catch(() => undefined);
-    return resultado;
-  };
+      return pdf;
+    });
 
   return {
     render,
-    isRunning: () => browser !== null && browser.isConnected(),
+    isRunning: () => shared.isRunning(),
     close: async () => {
-      const instance = browser;
-      browser = null;
-      await instance?.close().catch(() => undefined);
+      if (ownsBrowser) await shared.close();
     },
   };
 };

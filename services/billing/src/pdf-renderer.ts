@@ -1,20 +1,20 @@
-import { chromium, type Browser } from 'playwright';
+import { createSharedChromiumBrowser, type SharedChromiumBrowser } from '@odontocrm/pdf';
 
 /**
  * El PDF de la factura, con Chromium.
  *
  * **Viene de `services/reporting/src/pdf-renderer.ts`** (que a su vez vino del récipe A5): mismo
- * patrón —un navegador por proceso, reutilizado entre documentos, y una cola sencilla para no abrir
- * dos páginas a la vez—, cambia solo el papel: **carta vertical**, que es la forma de la factura.
- *
- * Se copia en vez de compartirse porque el paquete de utilidades comunes no tiene (ni debe tener)
- * dependencia de Playwright.
+ * patrón —un navegador por proceso (o compartido vía `sharedBrowser` en PaaS), reutilizado entre
+ * documentos, y una cola sencilla para no abrir dos páginas a la vez—, cambia solo el papel:
+ * **carta vertical**, que es la forma de la factura.
  */
 export interface PdfRendererOptions {
   /** Ruta a un Chromium concreto; vacío usa el que administra Playwright. */
   executablePath?: string | undefined;
   /** Tope de tiempo para que el PDF salga. */
   timeoutMs: number;
+  /** Navegador compartido con cierre por inactividad (usado en PaaS). */
+  sharedBrowser?: SharedChromiumBrowser | undefined;
 }
 
 /** Cómo se compone el papel. La factura usa los valores por defecto (carta vertical, sin folio). */
@@ -42,70 +42,48 @@ export interface PdfRenderer {
 const PLANTILLA_FOLIO = `<div style="width:100%;font-size:7.5pt;color:#6b7280;padding:0 12mm;text-align:right;">Página <span class="pageNumber"></span> de <span class="totalPages"></span></div>`;
 
 export const createPdfRenderer = (options: PdfRendererOptions): PdfRenderer => {
-  let browser: Browser | null = null;
-  /** Cola: encadena un render detrás del otro sin abrir dos páginas a la vez. */
-  let cola: Promise<unknown> = Promise.resolve();
-
-  const launch = async (): Promise<Browser> => {
-    if (browser !== null && browser.isConnected()) return browser;
-    browser = await chromium.launch({
-      headless: true,
-      // `--no-sandbox` es lo habitual en un servicio que corre como usuario de sistema en Linux.
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-      ...(options.executablePath === undefined ? {} : { executablePath: options.executablePath }),
+  const ownsBrowser = options.sharedBrowser === undefined;
+  const shared =
+    options.sharedBrowser ??
+    createSharedChromiumBrowser({
+      executablePath: options.executablePath,
+      idleCloseMs: 0,
     });
-    return browser;
-  };
 
-  const render = (html: string, paper: PdfPageOptions = {}): Promise<Buffer> => {
-    const tarea = async (): Promise<Buffer> => {
-      const instance = await launch();
-      const page = await instance.newPage();
-      try {
-        page.setDefaultTimeout(options.timeoutMs);
-        // Esquema de color EXPLÍCITO: el PDF es papel, no pantalla.
-        await page.emulateMedia({ colorScheme: 'light' });
-        await page.setContent(html, { waitUntil: 'load', timeout: options.timeoutMs });
-        // El evento `load` NO espera a que las `@font-face` se decodifiquen: sin esperar a
-        // `document.fonts.ready`, la factura podía salir con la pila de respaldo.
-        await page.evaluate(async () => {
-          // En la página (Chromium) existe `document.fonts`; el servicio compila sin la lib DOM.
-          const fuentes = (globalThis as { document?: { fonts?: { ready?: Promise<unknown> } } })
-            .document?.fonts;
-          await fuentes?.ready;
-        });
-        return await page.pdf({
-          format: 'Letter',
-          landscape: paper.landscape ?? false,
-          printBackground: true,
-          // Los folios se piden solo para los informes: la factura es de una página (Art. 33).
-          displayHeaderFooter: paper.folios === true,
-          ...(paper.folios === true
-            ? {
-                headerTemplate: '<span></span>',
-                footerTemplate: PLANTILLA_FOLIO,
-                margin: { top: '12mm', bottom: '16mm', left: '12mm', right: '12mm' },
-              }
-            : {}),
-        });
-      } finally {
-        await page.close().catch(() => undefined);
-      }
-    };
-
-    const resultado = cola.then(tarea, tarea);
-    // La cola no se rompe porque una factura falle: la siguiente vuelve a intentarlo.
-    cola = resultado.catch(() => undefined);
-    return resultado;
-  };
+  const render = (html: string, paper: PdfPageOptions = {}): Promise<Buffer> =>
+    shared.withPage(options.timeoutMs, async (page) => {
+      // Esquema de color EXPLÍCITO: el PDF es papel, no pantalla.
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.setContent(html, { waitUntil: 'load', timeout: options.timeoutMs });
+      // El evento `load` NO espera a que las `@font-face` se decodifiquen: sin esperar a
+      // `document.fonts.ready`, la factura podía salir con la pila de respaldo.
+      await page.evaluate(async () => {
+        // En la página (Chromium) existe `document.fonts`; el servicio compila sin la lib DOM.
+        const fuentes = (globalThis as { document?: { fonts?: { ready?: Promise<unknown> } } })
+          .document?.fonts;
+        await fuentes?.ready;
+      });
+      return await page.pdf({
+        format: 'Letter',
+        landscape: paper.landscape ?? false,
+        printBackground: true,
+        // Los folios se piden solo para los informes: la factura es de una página (Art. 33).
+        displayHeaderFooter: paper.folios === true,
+        ...(paper.folios === true
+          ? {
+              headerTemplate: '<span></span>',
+              footerTemplate: PLANTILLA_FOLIO,
+              margin: { top: '12mm', bottom: '16mm', left: '12mm', right: '12mm' },
+            }
+          : {}),
+      });
+    });
 
   return {
     render,
-    isRunning: () => browser !== null && browser.isConnected(),
+    isRunning: () => shared.isRunning(),
     close: async () => {
-      const instance = browser;
-      browser = null;
-      await instance?.close().catch(() => undefined);
+      if (ownsBrowser) await shared.close();
     },
   };
 };
