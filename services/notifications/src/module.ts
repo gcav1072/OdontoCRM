@@ -80,6 +80,7 @@ export const createNotificationsModule = (options: CreateNotificationsModuleOpti
   let loggerRef: FastifyBaseLogger | null = null;
 
   const configBase: NotificationsConfig = { ...config };
+  const firmaInicial = channelSignature(configBase);
   const canalesLookup = createChannelCredentialsLookup(config);
   const resolverCanales = async (forzar = false): Promise<NotificationsConfig> => {
     if (forzar) canalesLookup.invalidar();
@@ -337,7 +338,7 @@ export const createNotificationsModule = (options: CreateNotificationsModuleOpti
         }
       };
 
-      let firmaCanales = channelSignature(configCanales);
+      let firmaCanales = firmaInicial;
       const ejecutarRecarga = async (forzar: boolean) => {
         try {
           const efectivo = await resolverCanales(forzar);
@@ -429,7 +430,7 @@ export const createNotificationsModule = (options: CreateNotificationsModuleOpti
       services.recargarCanales = recargarCanales;
 
       // Aplicamos la firma inicial al arranque si en la DB ya había credenciales guardadas.
-      if (firmaCanales !== channelSignature(config)) {
+      if (channelSignature(configCanales) !== firmaInicial) {
         await recargarCanales({ forzar: true });
       } else {
         await canales.registry.start(entregar);

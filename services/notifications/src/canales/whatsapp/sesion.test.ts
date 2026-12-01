@@ -250,4 +250,34 @@ describe('sesión de WhatsApp por Baileys', () => {
     expect(vista.baileysVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(vista.waVersion).toMatch(/^\d+\.\d+\.\d+$/);
   });
+
+  it('permite pedir otro QR consecutivo mientras el primero aún no ha conectado', async () => {
+    const { sesion, sockets } = crear({ linked: false, autoQr: true });
+    await sesion.iniciar(async () => undefined);
+
+    const primera = await sesion.pair({ metodo: 'qr' });
+    expect(primera.estado).toBe('esperando_qr');
+    expect(sockets).toHaveLength(1);
+
+    const segunda = await sesion.pair({ metodo: 'qr' });
+    expect(segunda.estado).toBe('esperando_qr');
+    expect(segunda.qrRaw).toBe('qr-de-prueba');
+    expect(sockets).toHaveLength(2);
+    expect(sockets[0]?.endCalls).toBe(1);
+  });
+
+  it('permite cambiar de método QR a código de emparejamiento antes de conectar', async () => {
+    const { sesion, sockets } = crear({ linked: false, autoQr: true });
+    await sesion.iniciar(async () => undefined);
+
+    const conQr = await sesion.pair({ metodo: 'qr' });
+    expect(conQr.estado).toBe('esperando_qr');
+
+    const conCodigo = await sesion.pair({ metodo: 'codigo', telefono: '0414-1234567' });
+    expect(conCodigo.estado).toBe('esperando_qr');
+    expect(conCodigo.pairingCode).toBe('ABCD-1234');
+    expect(conCodigo.qrRaw).toBeNull();
+    expect(sockets).toHaveLength(2);
+    expect(sockets[0]?.endCalls).toBe(1);
+  });
 });

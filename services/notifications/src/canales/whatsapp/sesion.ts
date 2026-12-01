@@ -202,6 +202,7 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
   let iniciado = false;
   let deteniendo = false;
   let conectando = false;
+  let conectarEnCurso: Promise<void> | null = null;
   let intentosReconexion = 0;
   let temporizadorReconexion: ReturnType<typeof setTimeout> | null = null;
   let temporizadorAlerta: ReturnType<typeof setTimeout> | null = null;
@@ -391,6 +392,7 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
   const cerrarSocket = async (): Promise<void> => {
     const actual = socket;
     socket = null;
+    conectando = false;
     if (actual === null) return;
     try {
       quitarListeners(actual);
@@ -550,23 +552,24 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
 
   const conectar = async (permitirSinCreds = false): Promise<void> => {
     if (deteniendo || socket !== null || conectando) return;
-    const auth = await getAuth();
-    if (!permitirSinCreds && !(await auth.hasCreds()) && estadoActual === 'sin_vincular') return;
-
     conectando = true;
-    estadoActual = estadoActual === 'esperando_qr' ? 'esperando_qr' : 'conectando';
-    await persistir();
+    const tarea = (async (): Promise<void> => {
+      const auth = await getAuth();
+      if (!permitirSinCreds && !(await auth.hasCreds()) && estadoActual === 'sin_vincular') return;
 
-    versionPromise ??=
-      options.makeSocket === undefined
-        ? fetchLatestBaileysVersion({ signal: AbortSignal.timeout(10_000) })
-            .then((resultado) => resultado.version)
-            .catch(() => DEFAULT_CONNECTION_CONFIG.version)
-        : Promise.resolve(DEFAULT_CONNECTION_CONFIG.version);
-    const version = await versionPromise;
-    waVersionActual = version;
+      estadoActual = estadoActual === 'esperando_qr' ? 'esperando_qr' : 'conectando';
+      await persistir();
 
-    try {
+      versionPromise ??=
+        options.makeSocket === undefined
+          ? fetchLatestBaileysVersion({ signal: AbortSignal.timeout(10_000) })
+              .then((resultado) => resultado.version)
+              .catch(() => DEFAULT_CONNECTION_CONFIG.version)
+          : Promise.resolve(DEFAULT_CONNECTION_CONFIG.version);
+      const version = await versionPromise;
+      waVersionActual = version;
+      if (deteniendo) return;
+
       const nuevo = (options.makeSocket ?? makeWASocket)({
         auth: auth.state as AuthenticationState,
         logger,
@@ -609,11 +612,13 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
           });
         }
       });
-    } catch (error) {
+    })().finally(() => {
       conectando = false;
-      socket = null;
-      throw error;
-    }
+      if (conectarEnCurso === tarea) conectarEnCurso = null;
+    });
+
+    conectarEnCurso = tarea;
+    await tarea;
   };
 
   const vista = async (): Promise<WhatsAppSessionView> => {
@@ -677,9 +682,11 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
       vinculadoEn = null;
       estadoActual = 'sin_vincular';
     }
+    deteniendo = false;
     actorPendiente = actor;
     // Un «Vincular» explícito empieza con un socket limpio: si había uno a
     // medio conectar (QR caducado, reintento), se cierra sin borrar credenciales.
+    if (conectarEnCurso !== null) await conectarEnCurso.catch(() => undefined);
     if (socket !== null) await cerrarSocket();
     qrCrudo = null;
     qrExpiraEn = null;
@@ -727,6 +734,7 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
     // Al reconectar explícitamente se invalida la versión cacheada del protocolo WA
     // para volver a consultarla (`fetchLatestBaileysVersion`).
     versionPromise = null;
+    if (conectarEnCurso !== null) await conectarEnCurso.catch(() => undefined);
     await cerrarSocket();
     estadoActual = 'sin_vincular';
     const auth = await getAuth();
@@ -743,8 +751,10 @@ export const createWhatsAppSesion = (options: WhatsAppSesionOptions): WhatsAppSe
     actor: { id: string | null; username: string | null } = { id: null, username: null },
   ): Promise<void> => {
     limpiarTemporizadores();
+    if (conectarEnCurso !== null) await conectarEnCurso.catch(() => undefined);
     const actual = socket;
     socket = null;
+    conectando = false;
     if (actual !== null) {
       quitarListeners(actual);
       try {
